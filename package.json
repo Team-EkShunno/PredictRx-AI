@@ -3,10 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "description": "PredictRx-AI: AI-Powered Clinical Decision Support System",
+  "workspaces": [
+    "frontend"
+  ],
   "scripts": {
-    "dev": "npm --prefix frontend run dev",
-    "build": "npm --prefix frontend run build",
-    "test": "npm --prefix frontend run test",
-    "lint": "npm --prefix frontend run lint"
+    "dev": "cd frontend && PATH=\"$PWD/node_modules/.bin:$PATH\" exec vite --host 0.0.0.0 --port 3000",
+    "start": "npm run preview --workspace=frontend",
+    "build": "npm run build --workspace=frontend",
+    "test": "npm run test --workspace=frontend",
+    "lint": "npm run lint --workspace=frontend"
   }
 }
