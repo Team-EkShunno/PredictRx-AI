@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from app.core.logging import get_logger
 from app.repositories.interaction_repo import InteractionRepository
 from app.schemas.analysis import DrugInteractionSchema
+from app.services.drug_normalization_service import DrugNormalizationService
 
 logger = get_logger("app.services.interaction")
 
@@ -75,11 +76,22 @@ class InteractionService:
     def __init__(self, db: Session):
         self.db = db
         self.repo = InteractionRepository(db)
+        self.normalizer = DrugNormalizationService(db)
 
     def evaluate_interactions(self, generics: List[str]) -> List[DrugInteractionSchema]:
         """Evaluate all pairwise combinations, class-level guardrails, and multi-drug syndromes."""
-        clean_generics = [g.strip().lower() for g in generics if g and g.strip()]
-        unique_generics = list(dict.fromkeys(clean_generics))
+        normalized_list: List[str] = []
+        for raw in generics:
+            token = (raw or "").strip()
+            if not token:
+                continue
+            try:
+                norm_res = self.normalizer.normalize(token)
+                resolved = (norm_res.generic_name or token).strip().lower()
+            except Exception:
+                resolved = token.lower()
+            normalized_list.append(resolved)
+        unique_generics = list(dict.fromkeys(normalized_list))
         results: List[DrugInteractionSchema] = []
         seen_pairs: Set[Tuple[str, str]] = set()
 

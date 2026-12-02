@@ -106,6 +106,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   const [currentStageIndex, setCurrentStageIndex] = useState(0);
   const [analysisResult, setAnalysisResult] = useState<PrescriptionAnalysisResult | null>(null);
   const [cachedOcrMeds, setCachedOcrMeds] = useState<PrescriptionAnalysisResult['extracted_prescription'] | null>(null);
+  const [scannedFileKey, setScannedFileKey] = useState<string | null>(null);
   const [isEditingMeds, setIsEditingMeds] = useState(false);
   const [editingMeds, setEditingMeds] = useState<PrescriptionAnalysisResult['extracted_prescription']>([]);
   const [isRechecking, setIsRechecking] = useState(false);
@@ -314,6 +315,8 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     }
     setFilePreview(null);
     setActiveScenarioId(null);
+    setCachedOcrMeds(null);
+    setScannedFileKey(null);
     setAnalysisResult(null);
     toast.info(isBn ? 'ফর্ম সফলভাবে খালি করা হয়েছে।' : 'Form reset successfully.');
   };
@@ -453,6 +456,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
       // 8. Mount full CDSS evaluation results immediately & cache OCR meds to avoid double Vision call on submit
       setCachedOcrMeds(result.extracted_prescription || []);
+      setScannedFileKey(`${selectedFile.name}:${selectedFile.size}:${selectedFile.lastModified}`);
       setIsEditingMeds(false);
       setAnalysisResult(result);
 
@@ -517,6 +521,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   const removeFile = () => {
     setFile(null);
     setCachedOcrMeds(null);
+    setScannedFileKey(null);
     setIsEditingMeds(false);
     if (filePreview && !filePreview.startsWith('http')) {
       URL.revokeObjectURL(filePreview);
@@ -568,14 +573,20 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     }, isTestMode ? 20 : 280);
 
     try {
+      const currentFileKey = `${file.name}:${file.size}:${file.lastModified}`;
+      const alreadyScanned = scannedFileKey === currentFileKey && analysisResult !== null;
       const result =
-        cachedOcrMeds && cachedOcrMeds.length > 0
-          ? await recheckMedicationsSafety(cachedOcrMeds, patientContext)
+        (cachedOcrMeds && cachedOcrMeds.length > 0) || alreadyScanned
+          ? await recheckMedicationsSafety(
+              cachedOcrMeds || analysisResult?.extracted_prescription || [],
+              patientContext
+            )
           : await analyzePrescription(file, patientContext);
       clearInterval(stageInterval);
       setCurrentStageIndex(WORKFLOW_STAGES.length - 1);
       setAnalysisResult(result);
       setCachedOcrMeds(result.extracted_prescription || cachedOcrMeds);
+      setScannedFileKey(currentFileKey);
       setIsEditingMeds(false);
       toast.success('Prescription analysis & safety evaluation completed.');
     } catch (err: unknown) {

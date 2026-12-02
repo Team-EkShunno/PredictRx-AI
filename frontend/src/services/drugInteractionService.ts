@@ -39,10 +39,14 @@ export async function checkInteractionsDirect(drugs: string[]): Promise<DrugInte
     return response.data;
   } catch (error) {
     if (ENABLE_MOCK_FALLBACK) {
-      const lower = drugs.map((d) => d.toLowerCase());
-      return COMMON_DRUG_INTERACTIONS.filter((i) =>
-        lower.some((d) => i.drug_a.toLowerCase().includes(d) || i.drug_b.toLowerCase().includes(d))
-      );
+      const lower = drugs.map((d) => d.trim().toLowerCase()).filter(Boolean);
+      return COMMON_DRUG_INTERACTIONS.filter((i) => {
+        const da = i.drug_a.toLowerCase();
+        const db = i.drug_b.toLowerCase();
+        const hasA = lower.some((d) => da.includes(d) || d.includes(da));
+        const hasB = lower.some((d) => db.includes(d) || d.includes(db));
+        return lower.length >= 2 ? hasA && hasB : hasA || hasB;
+      });
     }
     throw error;
   }

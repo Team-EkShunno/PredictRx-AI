@@ -15,6 +15,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgdk-pixbuf-2.0-0 \
     libcairo2 \
     libffi-dev \
+    libglib2.0-0 \
+    libgomp1 \
     shared-mime-info \
     fonts-noto-core \
     && rm -rf /var/lib/apt/lists/*

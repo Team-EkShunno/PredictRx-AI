@@ -2,7 +2,7 @@
 
 ## ১. বর্তমান অবস্থা (Current Status)
 - **বর্তমান ধাপ:** Preliminary Round উত্তীর্ণ → **Final Round (Project Update Window: ৭–১৪ ডিসেম্বর ২০২৬)**-এর জন্য ইঞ্জিনিয়ারিং, ক্লিনিক্যাল গার্ডরেল, সিকিউরিটি হার্ডেনিং ও পিচ ডেক আপডেট সম্পন্ন (কমিট ও লাইভ ডিপ্লয়মেন্ট ভেরিফিকেশন বাকি)।
-- **সর্বশেষ আপডেট তারিখ:** ২৭ নভেম্বর ২০২৬ (বেসলাইন কমিট `02082a2` on `main` + ফাইনাল রাউন্ড Milestones 1–4 ওয়ার্কিং ট্রিতে যুক্ত)।
+- **সর্বশেষ আপডেট তারিখ:** ২ ডিসেম্বর ২০২৬ (Final Round Gap-Fix, Verification & Polish Sprint সম্পন্ন)।
 - **লাইভ ডিপ্লয়মেন্ট:**
   - Frontend (Vercel): `https://predict-rx-ai.vercel.app`
   - Backend API (Railway): `https://predictrx-ai-production.up.railway.app`
@@ -94,6 +94,7 @@ PredictRx-AI/
 - [x] **Milestone 4 — Security Hardening ও জিরো-ওয়ার্নিং টেস্ট:** নো-ওয়াইল্ডকার্ড CORS, OWASP Security Headers, `X-Request-ID`, স্লাইডিং-উইন্ডো রেট লিমিটার ও `act(...)`/Recharts ওয়ার্নিং ক্লিনআপ।
 - [x] **Milestone 5 — UX/UI ভিজ্যুয়াল ইমপ্যাক্ট ও PDF ফলব্যাক:** বাংলা কম্প্যানিয়ন ডোজ পিকটোগ্রাম/রিমাইন্ডার/স্পিড কন্ট্রোল, ReportLab/`%PDF-1.4` পোর্টেবল PDF ফলব্যাক ও HITL Clinician Sign-Off ব্যানার।
 - [x] **Milestone 6 — লাইভ ডেমো ও ডিপ্লয়মেন্ট স্ট্যাবিলিটি:** `/ready` প্রোব, `App.tsx` সাইলেন্ট ব্যাকএন্ড প্রি-ওয়ার্ম, কোল্ড-স্টার্ট GET রিট্রাই, `Dockerfile` নন-রুট + কিপ-অ্যালাইভ, `vercel.json` ক্যাশ/সিকিউরিটি হেডার, ও ডকুমেন্টেশন/পিচ ডেক সিঙ্ক।
+- [x] **Milestone 7 — Final Gap-Fix, Verification & Polish Sprint (২ ডিসেম্বর ২০২৬):** OpenCV CLAHE+Deskew & Dockerfile `libglib2.0-0`/`libgomp1` হার্ডেনিং, ৪০৮+ DGDA Two-Stage Grounding, Dynamic Pregnancy Clinical RAG, Multi-Output XGBoost + organ-filterable SHAP UI, `DrugInteractionPage` ব্যাকএন্ড API মাইগ্রেশন, `/ready` (Redis/RAG/ML/WeasyPrint/OpenCV) ও `/dashboard/overview` রিয়েল DB চার্ট, `eval_extraction.py` বেঞ্চমার্ক হারনেস + `README_BENCHMARK.md`, রিপো ক্লিনআপ ও Locust লোড-টেস্ট।
 - [x] **সর্বশেষ সম্পূর্ণ টেস্ট ও বিল্ড ভেরিফিকেশন (১০৭ / ১০৭ পাস):**
   - `pytest ai_engine/tests/`: **18 passed**
   - `pytest backend/tests/`: **52 passed**

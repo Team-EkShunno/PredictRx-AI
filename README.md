@@ -41,15 +41,16 @@ In Bangladesh, over **170 million citizens** are served by approximately **200,0
 **PredictRx-AI (PredictRx BD)** is an enterprise **Clinical Decision Support System (CDSS)** specifically engineered for this ecosystem. It combines multimodal vision OCR, localized drug catalog mapping (DGDA), deterministic clinical pharmacology rules, explainable artificial intelligence (SHAP XAI), and a bilingual patient companion (Bangla + English with Web Speech API audio narration).
 
 ### Key Clinical Capabilities:
-- **Multimodal Vision OCR**: Ingests photographic images and PDFs of handwritten or printed prescriptions.
-- **BD Drug Normalization**: Resolves local trade names to international generics (*Bizoran 5/20* $\rightarrow$ *Amlodipine + Olmesartan*, *Rolac 10* $\rightarrow$ *Ketorolac*).
+- **Multimodal Vision OCR + OpenCV CLAHE & Deskew**: Ingests photographic images and PDFs of handwritten or printed prescriptions with `OpenCV` (CLAHE contrast normalization, tilt deskew, unsharp masking) + True Multi-View 3-Pass Voting and Two-Stage DGDA Grounding (408+ catalog self-correction).
+- **BD Drug Normalization**: Resolves local trade names to international generics (*Bizoran 5/20* $\rightarrow$ *Amlodipine + Olmesartan*, *Rolac 10* $\rightarrow$ *Ketorolac*) across both prescription analysis and the Drug Interaction Checker.
 - **Bangla Dosage Syntax Parsing**: Decodes localized timing patterns (`১+০+১`, `২ চামচ x ৩ বার`, `খাবার ৩০ মিনিট আগে`).
 - **Ceiling & Duration Safety Enforcement**: Detects dangerous duration overruns (e.g., Ketorolac prescribed for 14 days vs. the strict 5-day ceiling).
-- **Polypharmacy & Interaction Screening**: Flags contraindications, drug-disease collisions, and cumulative organ toxicity.
-- **Explainable AI (SHAP Waterfall)**: Provides transparent percentage contributions showing exactly why a patient's risk score is elevated.
-- **Safer Alternative Suggestions**: Generates organ-sparing alternative medications (*Napa Extend 665mg* instead of *Rolac* for renal patients).
-- **Bangla Patient Companion**: Generates simplified instructions in Bengali with text-to-speech voice narration.
-- **Clinician-in-the-Loop Verification**: Enforces BMDC registration number capture, decision auditing (`APPROVED`, `MODIFIED`, `REJECTED`), and printable clinical reports.
+- **Polypharmacy & Interaction Screening**: Flags contraindications, drug-disease collisions, and cumulative organ toxicity via 5-domain deterministic guardrails.
+- **Dynamic Hybrid Clinical RAG**: Retrieves patient-specific guideline citations (KDIGO 2024, BNF 86, ADA 2025, CMAJ, AGS Beers, DGDA) using BM25 + character n-gram similarity.
+- **Multi-Output XGBoost + Explainable AI (SHAP Waterfall)**: Predicts calibrated AKI, GI Bleed, and Cardiovascular risk heads with organ-filterable SHAP waterfall attributions.
+- **HITL Inline Medication Editor & Clinician Sign-Off**: Allows clinicians to edit extracted medicines inline and re-run Layer-2 CDSS without re-calling Vision OCR, with BMDC registration capture and immutable audit logging.
+- **Bangla Patient Companion & WeasyPrint Bangla PDF**: Generates simplified Bengali dosing cards with gTTS/Web Speech narration and native Bengali Pango/HarfBuzz PDF reports.
+- **Production SRE & Security Hardening**: Redis-backed sliding-window rate limiting & smart cache, OWASP security headers, `/ready` readiness probe, and Locust load testing (`load_tests/locustfile.py`).
 
 ---
 

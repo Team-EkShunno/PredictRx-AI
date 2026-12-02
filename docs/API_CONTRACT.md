@@ -26,6 +26,7 @@
 | Category | Method | Path | Description | Auth Required |
 | :--- | :--- | :--- | :--- | :--- |
 | **Diagnostics** | `GET` | `/health` | Application status & PostgreSQL health | No |
+| **Diagnostics** | `GET` | `/ready` | Production readiness probe (DB, DGDA catalog, Redis, Clinical RAG, Multi-output ML, WeasyPrint PDF, OpenCV) | No |
 | **Diagnostics** | `GET` | `/api/v1/health` | Versioned system diagnostics | No |
 | **Auth** | `POST` | `/api/v1/auth/login` | Clinician login & JWT token issuance | No |
 | **Auth** | `POST` | `/api/v1/auth/register` | Register new clinician user | No |
@@ -44,8 +45,9 @@
 | **Drugs** | `GET` | `/api/v1/drugs` | Bangladesh DGDA drug catalog search | No |
 | **Drugs** | `GET` | `/api/v1/drugs/{id}` | Single DGDA drug catalog entry | No |
 | **Evidence** | `GET` | `/api/v1/evidence` | Clinical guidelines and citations | No |
-| **Dashboard** | `GET` | `/api/v1/dashboard/overview` | Aggregated clinical safety metrics | No |
+| **Dashboard** | `GET` | `/api/v1/dashboard/overview` | Aggregated clinical safety metrics, `risk_distribution`, and 7-day `weekly_activity` | No |
 | **Reports** | `GET` | `/api/v1/reports/{prescription_id}`| Full structured audit report for printing | No |
+| **Reports** | `GET` | `/api/v1/reports/{prescription_id}/pdf` | Bilingual WeasyPrint Bangla/English PDF clinical report | No |
 
 ---
 

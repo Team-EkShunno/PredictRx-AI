@@ -37,20 +37,57 @@ def get_health() -> Dict[str, Any]:
 
 @router.get("/ready", summary="Production Readiness Probe")
 def get_readiness(response: Response) -> Dict[str, Any]:
-    """Readiness probe verifying DB, DGDA catalog seed, and ML risk predictor availability."""
-    checks: Dict[str, Any] = {"database": False, "dgda_catalog_count": 0, "ml_model_loaded": False}
+    """Readiness probe verifying DB, DGDA catalog, Redis, Clinical RAG, Multi-Output ML, PDF & OpenCV."""
+    checks: Dict[str, Any] = {
+        "database": False,
+        "dgda_catalog_count": 0,
+        "ml_model_loaded": False,
+        "ml_models_loaded": [],
+        "clinical_rag_loaded": False,
+        "redis": "in_memory_fallback",
+        "pdf_engine_ready": False,
+        "opencv_available": False,
+    }
     try:
         from sqlalchemy import func, select
         from app.db.session import SessionLocal, check_database_connection
         from app.models.drug import BDDrugCatalog
         from app.ml.risk_predictor import ClinicalRiskPredictor
+        from app.services.clinical_rag_service import clinical_rag_service
+        from app.cache.smart_cache import smart_cache
 
         db_ok = check_database_connection().get("status") == "healthy"
         checks["database"] = db_ok
         if db_ok:
             with SessionLocal() as db:
                 checks["dgda_catalog_count"] = int(db.scalar(select(func.count(BDDrugCatalog.id))) or 0)
-        checks["ml_model_loaded"] = ClinicalRiskPredictor().model is not None
+
+        predictor = ClinicalRiskPredictor()
+        loaded_heads = sorted(list((predictor.models or {}).keys()))
+        checks["ml_models_loaded"] = loaded_heads
+        checks["ml_model_loaded"] = predictor.model is not None or len(loaded_heads) > 0
+        checks["clinical_rag_loaded"] = len(clinical_rag_service.corpus) > 0
+
+        if settings.REDIS_URL:
+            try:
+                if smart_cache._redis is not None and smart_cache._redis.ping():
+                    checks["redis"] = "connected"
+                else:
+                    checks["redis"] = "disconnected"
+            except Exception:
+                checks["redis"] = "disconnected"
+
+        try:
+            import weasyprint  # noqa: F401
+            checks["pdf_engine_ready"] = True
+        except Exception:
+            checks["pdf_engine_ready"] = False
+
+        try:
+            import cv2  # noqa: F401
+            checks["opencv_available"] = True
+        except Exception:
+            checks["opencv_available"] = False
     except Exception:
         pass
 

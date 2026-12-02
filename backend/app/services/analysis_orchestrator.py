@@ -6,6 +6,7 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 import uuid
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.constants import MEDICAL_SAFETY_DISCLAIMER
@@ -92,7 +93,13 @@ class AnalysisOrchestrator:
                 known_allergies=patient_context.allergies,
                 is_pregnant=bool(patient_context.pregnancy),
             )
-            db_patient = self.patient_repo.create(new_patient, new_profile)
+            try:
+                db_patient = self.patient_repo.create(new_patient, new_profile)
+            except IntegrityError:
+                self.db.rollback()
+                db_patient = self.patient_repo.get_by_mrn(str(mrn))
+                if not db_patient:
+                    raise
 
         # -------------------------------------------------------------
         # Stage 3 & 4: Normalization & Syntax Validation

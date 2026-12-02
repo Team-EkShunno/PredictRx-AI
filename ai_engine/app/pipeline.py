@@ -145,7 +145,7 @@ def _run_dgda_grounding_loop(
     uncertain_items: list[dict] = []
     for med in raw.medicines:
         resolved = resolve_generic(med)
-        if resolved is None:
+        if resolved is None or med.confidence < 0.6:
             candidates = get_top_dgda_candidates(med.brand_name, limit=5)
             if candidates:
                 uncertain_items.append(

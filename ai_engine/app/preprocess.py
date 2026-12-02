@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import logging
+from typing import Optional
 from PIL import Image, ImageFilter, ImageOps
 
 logger = logging.getLogger("ai_engine.preprocess")

@@ -114,6 +114,15 @@ CLINICAL_CORPUS: tuple[GuidelineChunk, ...] = (
         quote="Maximum adult paracetamol dose is 4 g/day, reduced to 3 g/day in elderly, malnourished, or hepatic impairment patients; verify combination products to avoid duplication.",
         keywords=("paracetamol", "napa", "ace", "hepatic", "liver", "duplicate", "acetaminophen"),
     ),
+    GuidelineChunk(
+        chunk_id="bnf_2024_pregnancy_teratogens",
+        source="BNF 2024 / RCOG Pregnancy Prescribing Guideline",
+        title="Teratogenic & Pregnancy-Contraindicated Medications (Fluoroquinolones, Warfarin, NSAIDs, ACEi/ARB)",
+        year=2024,
+        url="https://bnf.nice.org.uk/guidance/prescribing-in-pregnancy/",
+        quote="Avoid fluoroquinolones (ciprofloxacin, levofloxacin), warfarin, methotrexate, isotretinoin, and ACEi/ARBs during pregnancy due to fetal arthropathy, teratogenicity, and fetotoxicity; prefer pregnancy-safe alternatives such as beta-lactams or paracetamol.",
+        keywords=("pregnancy", "pregnant", "gestation", "trimester", "teratogen", "ciprofloxacin", "levofloxacin", "fluoroquinolone", "warfarin", "methotrexate", "isotretinoin", "fetal"),
+    ),
 )
 
 
@@ -189,6 +198,8 @@ class ClinicalRAGService:
             parts.append("creatinine renal")
         if patient.hba1c is not None and patient.hba1c >= 6.5:
             parts.append("diabetes hba1c")
+        if any("pregnan" in c.lower() or "gestat" in c.lower() or "trimester" in c.lower() for c in (patient.conditions or [])):
+            parts.append("pregnancy pregnant teratogen fetal")
         parts.extend(patient.conditions or [])
 
         for m in medications:

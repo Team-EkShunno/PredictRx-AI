@@ -7,10 +7,12 @@ and durations ("14 days" / "২ সপ্তাহ" / "1 month" / "continue").
 """
 from __future__ import annotations
 import difflib
+import importlib.util
+from pathlib import Path
 import re
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from .drug_rules import BRAND_SEED, match_rule
 from .schemas import Issue, RawMedicine, RawPrescription, ValidatedMedicine
@@ -151,12 +153,65 @@ def strength_mg(strength: Optional[str]) -> Optional[float]:
     return v * 1000 if u == "g" else v / 1000 if u in ("mcg", "µg") else v
 
 
+_DGDA_CATALOG_CACHE: Optional[Dict[str, str]] = None
+
+
+def _get_dgda_brand_map() -> Dict[str, str]:
+    """
+    Build a combined brand->generic lookup map from shared_brand_seed.json and,
+    when available, the backend's 408+ DGDA master seed files without circular imports.
+    """
+    global _DGDA_CATALOG_CACHE
+    if _DGDA_CATALOG_CACHE is not None:
+        return _DGDA_CATALOG_CACHE
+
+    combined: Dict[str, str] = {k.lower(): v for k, v in BRAND_SEED.items()}
+    here = Path(__file__).resolve()
+    candidate_seed_dirs = [
+        here.parents[2] / "backend" / "app" / "db" / "seeds",
+        here.parents[2] / "app" / "db" / "seeds",
+    ]
+    for seed_dir in candidate_seed_dirs:
+        if not seed_dir.is_dir():
+            continue
+        for fname, attr in (
+            ("bd_drugs_data.py", "BD_DRUGS_SEED_DATA"),
+            ("bd_drugs_data_ext.py", "BD_DRUGS_SEED_EXT_DATA"),
+        ):
+            fpath = seed_dir / fname
+            if not fpath.is_file():
+                continue
+            try:
+                spec = importlib.util.spec_from_file_location(f"_dgda_seed_{fname[:-3]}", str(fpath))
+                if spec and spec.loader:
+                    mod = importlib.util.module_from_spec(spec)
+                    spec.loader.exec_module(mod)
+                    rows = getattr(mod, attr, [])
+                    for row in rows:
+                        brand = str(row.get("brand_name") or "").strip().lower()
+                        generic = str(row.get("generic_name") or "").strip().lower()
+                        if not brand or not generic:
+                            continue
+                        combined.setdefault(brand, generic)
+                        base = re.sub(r"\s+\d.*$", "", brand).strip()
+                        if base:
+                            combined.setdefault(base, generic)
+            except Exception:
+                # Standalone ai_engine fallback: keep shared_brand_seed.json
+                continue
+        break
+
+    _DGDA_CATALOG_CACHE = combined
+    return _DGDA_CATALOG_CACHE
+
+
 def resolve_generic(med: RawMedicine) -> Optional[str]:
     if med.generic_name_guess:
         return med.generic_name_guess.strip()
+    brand_map = _get_dgda_brand_map()
     key = re.sub(r"\s+\d.*$", "", med.brand_name.lower().strip())     # drop strength suffix
     key = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", key)
-    return BRAND_SEED.get(key) or BRAND_SEED.get(key.split()[0] if key else "")
+    return brand_map.get(key) or brand_map.get(key.split()[0] if key else "")
 
 
 def get_top_dgda_candidates(brand_name: str, limit: int = 5) -> List[Tuple[str, str, float]]:
@@ -165,8 +220,9 @@ def get_top_dgda_candidates(brand_name: str, limit: int = 5) -> List[Tuple[str, 
     cleaned = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", cleaned).strip()
     if not cleaned:
         return []
+    brand_map = _get_dgda_brand_map()
     scored: List[Tuple[str, str, float]] = []
-    for seed_brand, generic in BRAND_SEED.items():
+    for seed_brand, generic in brand_map.items():
         ratio = difflib.SequenceMatcher(None, cleaned, seed_brand).ratio()
         if cleaned[:2] == seed_brand[:2]:
             ratio = min(1.0, ratio + 0.08)

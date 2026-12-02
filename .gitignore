@@ -66,6 +66,8 @@ frontend/build/
 *.sqlite3
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 *.log
 database/*.sqlite*
 database/*.db*
@@ -95,6 +97,10 @@ temp/
 /reports/
 !frontend/src/features/reports/
 PREDICTRX_*.md
+*_code.txt
+*_core.txt
+infra_config.txt
+repomix-output.*
 *.tmp
 *.bak
 DEMO_SCRIPT.md

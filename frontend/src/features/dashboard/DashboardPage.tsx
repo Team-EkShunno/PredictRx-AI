@@ -46,6 +46,13 @@ interface DashboardOverviewApiResponse {
   pending_clinician_reviews: number;
   dgda_drug_catalog_count: number;
   active_interaction_rules_count: number;
+  risk_distribution?: Record<string, number>;
+  weekly_activity?: Array<{
+    date: string;
+    day: string;
+    analyzed: number;
+    alerts: number;
+  }>;
   recent_analyses: Array<{
     prescription_id: string;
     patient_name: string;
@@ -100,16 +107,27 @@ export const DashboardPage: React.FC = () => {
 
   const isBn = i18n.language && i18n.language.startsWith('bn');
 
-  const liveLowCount = prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'LOW').length;
-  const liveModCount = prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'MODERATE').length;
+  const dist = overview?.risk_distribution;
+  const liveLowCount =
+    dist && typeof dist.LOW === 'number'
+      ? dist.LOW
+      : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'LOW').length;
+  const liveModCount =
+    dist && typeof dist.MODERATE === 'number'
+      ? dist.MODERATE
+      : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'MODERATE').length;
   const liveHighCount =
-    overview && overview.total_prescriptions_analyzed > 0
-      ? overview.high_risk_patients_count
-      : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'HIGH').length;
+    dist && typeof dist.HIGH === 'number'
+      ? dist.HIGH
+      : overview && overview.total_prescriptions_analyzed > 0
+        ? overview.high_risk_patients_count
+        : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'HIGH').length;
   const liveCritCount =
-    overview && overview.total_prescriptions_analyzed > 0
-      ? overview.critical_interventions_count
-      : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'CRITICAL').length;
+    dist && typeof dist.CRITICAL === 'number'
+      ? dist.CRITICAL
+      : overview && overview.total_prescriptions_analyzed > 0
+        ? overview.critical_interventions_count
+        : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'CRITICAL').length;
   const hasLiveDist = liveLowCount + liveModCount + liveHighCount + liveCritCount > 0;
 
   const riskData = [
@@ -123,15 +141,35 @@ export const DashboardPage: React.FC = () => {
     .filter((p) => ['CRITICAL', 'HIGH'].includes(p.clinical_risk?.risk_classification || '') || (p.drug_interactions?.length || 0) > 0)
     .slice(0, 2);
 
-  const activityData = [
-    { day: isBn ? 'সোম' : 'Mon', analyzed: 18, alerts: 3 },
-    { day: isBn ? 'মঙ্গল' : 'Tue', analyzed: 24, alerts: 5 },
-    { day: isBn ? 'বুধ' : 'Wed', analyzed: 21, alerts: 4 },
-    { day: isBn ? 'বৃহঃ' : 'Thu', analyzed: 32, alerts: 8 },
-    { day: isBn ? 'শুক্র' : 'Fri', analyzed: 28, alerts: 6 },
-    { day: isBn ? 'শনি' : 'Sat', analyzed: 12, alerts: 2 },
-    { day: isBn ? 'রবি' : 'Sun', analyzed: 7, alerts: 1 },
-  ];
+  const DAY_BN_MAP: Record<string, string> = {
+    Mon: 'সোম',
+    Tue: 'মঙ্গল',
+    Wed: 'বুধ',
+    Thu: 'বৃহঃ',
+    Fri: 'শুক্র',
+    Sat: 'শনি',
+    Sun: 'রবি',
+  };
+
+  const hasLiveWeekly =
+    Boolean(overview?.weekly_activity && overview.weekly_activity.length > 0) &&
+    overview!.weekly_activity!.some((w) => w.analyzed > 0);
+
+  const activityData = hasLiveWeekly
+    ? overview!.weekly_activity!.map((w) => ({
+        day: isBn ? DAY_BN_MAP[w.day] || w.day : w.day,
+        analyzed: w.analyzed,
+        alerts: w.alerts,
+      }))
+    : [
+        { day: isBn ? 'সোম' : 'Mon', analyzed: 18, alerts: 3 },
+        { day: isBn ? 'মঙ্গল' : 'Tue', analyzed: 24, alerts: 5 },
+        { day: isBn ? 'বুধ' : 'Wed', analyzed: 21, alerts: 4 },
+        { day: isBn ? 'বৃহঃ' : 'Thu', analyzed: 32, alerts: 8 },
+        { day: isBn ? 'শুক্র' : 'Fri', analyzed: 28, alerts: 6 },
+        { day: isBn ? 'শনি' : 'Sat', analyzed: 12, alerts: 2 },
+        { day: isBn ? 'রবি' : 'Sun', analyzed: 7, alerts: 1 },
+      ];
 
   return (
     <div className="space-y-6">

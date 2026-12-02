@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 from typing import Generator
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import settings
@@ -18,17 +18,29 @@ def _init_sqlite_tables(eng):
     Base.metadata.create_all(eng)
 
 
+def _configure_sqlite_engine(db_path: Path):
+    eng = create_engine(
+        f"sqlite:///{db_path}",
+        connect_args={"check_same_thread": False, "timeout": 30},
+        echo=False,
+    )
+
+    @event.listens_for(eng, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL;")
+        cursor.execute("PRAGMA busy_timeout=30000;")
+        cursor.close()
+
+    _init_sqlite_tables(eng)
+    return eng
+
+
 def _init_engine():
     if os.getenv("USE_SQLITE", "false").lower() in ("true", "1") or settings.ENVIRONMENT == "test":
         db_path = Path(__file__).resolve().parents[2] / "predictrx.db"
         logger.info(f"Using SQLite database engine at {db_path}")
-        eng = create_engine(
-            f"sqlite:///{db_path}",
-            connect_args={"check_same_thread": False},
-            echo=False,
-        )
-        _init_sqlite_tables(eng)
-        return eng
+        return _configure_sqlite_engine(db_path)
 
     try:
         eng = create_engine(
@@ -49,13 +61,7 @@ def _init_engine():
             f"PostgreSQL at {settings.POSTGRES_SERVER}:{settings.POSTGRES_PORT} unavailable ({exc}). "
             f"Falling back to local SQLite engine: {db_path}"
         )
-        eng = create_engine(
-            f"sqlite:///{db_path}",
-            connect_args={"check_same_thread": False},
-            echo=False,
-        )
-        _init_sqlite_tables(eng)
-        return eng
+        return _configure_sqlite_engine(db_path)
 
 
 engine = _init_engine()

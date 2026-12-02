@@ -13,4 +13,6 @@ class DashboardOverviewResponse(BaseModel):
     pending_clinician_reviews: int
     dgda_drug_catalog_count: int
     active_interaction_rules_count: int
+    risk_distribution: Dict[str, int] = Field(default_factory=dict)
+    weekly_activity: List[Dict[str, Any]] = Field(default_factory=list)
     recent_analyses: List[Dict[str, Any]] = Field(default_factory=list)

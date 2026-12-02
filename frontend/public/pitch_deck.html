@@ -590,10 +590,10 @@
               <span style="font-size: 15px; font-weight: 700; color: #6ee7b7;">PredictRx Neuro-Symbolic Architecture</span>
             </div>
             <ul style="list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; color: #cbd5e1;">
-              <li>✅ <strong>Zero Hallucination:</strong> 5-domain deterministic guardrails (Allergy, CKD, Hepatic, Pregnancy, Pediatric).</li>
-              <li>✅ <strong>Bangladeshi Drug Grounding:</strong> 408 authentic DGDA medicines with O(1) in-memory fuzzy normalization.</li>
-              <li>✅ <strong>Calibrated Machine Learning:</strong> XGBoost risk scoring (R<sup>2</sup>=0.9873) trained on verified clinical parameters.</li>
-              <li>✅ <strong>Resilient &amp; Auditable:</strong> Adaptive 1→3 pass OCR, provider failover, OWASP security &amp; clinician sign-off logs.</li>
+              <li>✅ <strong>Resilient Vision OCR:</strong> OpenCV CLAHE + Deskew, Adaptive 3-Pass Multi-View Voting &amp; Two-Stage DGDA Grounding.</li>
+              <li>✅ <strong>Zero Hallucination &amp; Dynamic RAG:</strong> 5-domain guardrails + BM25/dense Clinical RAG (KDIGO, BNF, ADA, DGDA).</li>
+              <li>✅ <strong>Multi-Output XGBoost + SHAP:</strong> Calibrated AKI, GI Bleed &amp; Cardiovascular heads with organ-filterable SHAP drivers.</li>
+              <li>✅ <strong>Production SRE &amp; HITL:</strong> Inline Rx edit, WeasyPrint Bangla PDF, Redis rate-limit/cache, OWASP &amp; Locust load-tested.</li>
             </ul>
           </div>
         </div>
@@ -1089,13 +1089,13 @@
 
           <div class="card" style="display: flex; flex-direction: column; justify-content: center;">
             <div style="font-size: 13px; font-weight: 700; color: #fff; margin-bottom: 6px;">Production Tech Stack</div>
-            <div style="display: flex; flex-wrap: gap; gap: 6px; margin-top: 4px;">
-              <span class="pill pill-cyan">FastAPI 0.115</span>
+            <div style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px;">
+              <span class="pill pill-cyan">FastAPI + Redis</span>
               <span class="pill pill-blue">React 19 + Vite</span>
-              <span class="pill pill-emerald">XGBoost 2.1</span>
-              <span class="pill pill-amber">SHAP 0.46</span>
-              <span class="pill pill-cyan">SQLite / Postgres</span>
-              <span class="pill pill-blue">Tailwind CSS 3.4</span>
+              <span class="pill pill-emerald">Multi-Output XGBoost</span>
+              <span class="pill pill-amber">SHAP + Clinical RAG</span>
+              <span class="pill pill-cyan">OpenCV + WeasyPrint</span>
+              <span class="pill pill-blue">Locust + OWASP</span>
             </div>
             <div style="font-size: 11.5px; color: #94a3b8; margin-top: 10px;">
               Full containerized Docker-compose orchestration ready for single-node hospital on-premise deployment.

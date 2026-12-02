@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ResponsiveContainer,
@@ -27,12 +27,30 @@ interface ShapChartProps {
   isDemo?: boolean;
 }
 
+type RiskHeadFilter = 'ALL' | 'AKI' | 'GI' | 'CV';
+
+function matchesRiskHead(f: ShapContribution, head: RiskHeadFilter): boolean {
+  if (head === 'ALL') return true;
+  const text = `${f.feature} ${f.category} ${f.clinical_explanation}`.toLowerCase();
+  if (head === 'AKI') {
+    return /renal|egfr|creatinine|ckd|aki|nephro|triple whammy|nsaid|ketorolac/.test(text);
+  }
+  if (head === 'GI') {
+    return /gi|gastro|bleed|hemorrhage|ulcer|anticoagulant|steroid|corticosteroid|nsaid|ketorolac|hepatic|duration/.test(text);
+  }
+  return /cardio|qt|arrhythmia|torsades|interaction|collision|polypharmacy|age|hyperkalemia|bp|hypertension/.test(text);
+}
+
 export const ShapWaterfallChart: React.FC<ShapChartProps> = ({ features, isDemo = true }) => {
   const { t, i18n } = useTranslation(['analysis', 'common']);
   const isBn = Boolean(i18n.language && i18n.language.startsWith('bn'));
+  const [activeHead, setActiveHead] = useState<RiskHeadFilter>('ALL');
+
+  const filteredFeatures = features.filter((f) => matchesRiskHead(f, activeHead));
+  const displayFeatures = filteredFeatures.length > 0 ? filteredFeatures : features;
 
   // Sort descending by magnitude of impact
-  const sortedData = [...features].sort((a, b) => Math.abs(b.impact_score) - Math.abs(a.impact_score));
+  const sortedData = [...displayFeatures].sort((a, b) => Math.abs(b.impact_score) - Math.abs(a.impact_score));
 
   const chartData = sortedData.map((f) => ({
     name: translateFeatureName(f.feature, isBn),
@@ -62,15 +80,40 @@ export const ShapWaterfallChart: React.FC<ShapChartProps> = ({ features, isDemo 
             </CardDescription>
           </div>
 
-          <div className="flex items-center space-x-3 text-xs">
-            <span className="flex items-center space-x-1">
-              <span className="h-3 w-3 rounded bg-red-500" />
-              <span className="text-muted-foreground">{t('results.shap.increasesRisk', 'Increases Risk (+)')}</span>
-            </span>
-            <span className="flex items-center space-x-1">
-              <span className="h-3 w-3 rounded bg-emerald-600" />
-              <span className="text-muted-foreground">{t('results.shap.protective', 'Protective / Dampener (-)')}</span>
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-0.5 text-[11px]">
+              {(
+                [
+                  { id: 'ALL', label: isBn ? 'সব ড্রাইভার' : 'All Drivers' },
+                  { id: 'AKI', label: isBn ? 'AKI / কিডনি' : 'AKI / Renal' },
+                  { id: 'GI', label: isBn ? 'GI রক্তক্ষরণ' : 'GI Bleed' },
+                  { id: 'CV', label: isBn ? 'কার্ডিওভাস্কুলার' : 'Cardiovascular' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveHead(tab.id)}
+                  className={`px-2.5 py-1 rounded-md font-medium transition ${
+                    activeHead === tab.id
+                      ? 'bg-background text-foreground shadow-sm'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center space-x-3 text-xs">
+              <span className="flex items-center space-x-1">
+                <span className="h-3 w-3 rounded bg-red-500" />
+                <span className="text-muted-foreground">{t('results.shap.increasesRisk', 'Increases Risk (+)')}</span>
+              </span>
+              <span className="flex items-center space-x-1">
+                <span className="h-3 w-3 rounded bg-emerald-600" />
+                <span className="text-muted-foreground">{t('results.shap.protective', 'Protective / Dampener (-)')}</span>
+              </span>
+            </div>
           </div>
         </div>
       </CardHeader>
@@ -144,7 +187,7 @@ export const ShapWaterfallChart: React.FC<ShapChartProps> = ({ features, isDemo 
             {t('results.shap.breakdownHeader', 'Clinician Factor Interpretability Breakdown')}
           </h4>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {features.map((f, idx) => (
+            {displayFeatures.map((f, idx) => (
               <div
                 key={idx}
                 className="p-3 rounded-lg border border-border bg-muted/20 flex flex-col justify-between"
