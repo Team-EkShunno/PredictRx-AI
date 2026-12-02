@@ -59,45 +59,37 @@ def test_match_by_binary_hash():
     assert matched["scenario_id"] == "GOLDEN_01_CKD_KETOROLAC"
 
 
-def test_match_by_filename_heuristic():
-    """Verify filename heuristic matching."""
-    matched_ckd = smart_cache.match_scenario(file_name="patient_rx_rolac_14days.jpg")
+def test_no_filename_or_patient_heuristic_hijacking():
+    """Verify filename, patient_context, and drug heuristics no longer hijack real uploads."""
+    assert smart_cache.match_scenario(file_name="patient_rx_rolac_14days.jpg") is None
+    assert smart_cache.match_scenario(file_name="triple_whammy_case.png") is None
+    assert smart_cache.match_scenario(file_name="pediatric_fever_aspirin.jpeg") is None
+    assert (
+        smart_cache.match_scenario(
+            patient_context={
+                "name": "Abdul Karim",
+                "age": 62,
+                "conditions": ["CKD Stage 3a"],
+                "egfr": 34.5,
+            }
+        )
+        is None
+    )
+
+
+def test_match_by_explicit_scenario_id():
+    """Verify explicit scenario_id (from demo buttons) returns the requested golden scenario."""
+    matched_ckd = smart_cache.match_scenario(scenario_id="GOLDEN_01_CKD_KETOROLAC")
     assert matched_ckd is not None
     assert matched_ckd["scenario_id"] == "GOLDEN_01_CKD_KETOROLAC"
 
-    matched_triple = smart_cache.match_scenario(file_name="triple_whammy_case.png")
+    matched_triple = smart_cache.match_scenario(scenario_id="GOLDEN_02_TRIPLE_WHAMMY")
     assert matched_triple is not None
     assert matched_triple["scenario_id"] == "GOLDEN_02_TRIPLE_WHAMMY"
 
-    matched_ped = smart_cache.match_scenario(file_name="pediatric_fever_aspirin.jpeg")
+    matched_ped = smart_cache.match_scenario(scenario_id="GOLDEN_03_PEDIATRIC_ASPIRIN")
     assert matched_ped is not None
     assert matched_ped["scenario_id"] == "GOLDEN_03_PEDIATRIC_ASPIRIN"
-
-
-def test_match_by_patient_context():
-    """Verify heuristic matching based on clinical profile."""
-    # Karim CKD Stage 3
-    matched_karim = smart_cache.match_scenario(
-        patient_context={
-            "name": "Abdul Karim",
-            "age": 62,
-            "conditions": ["CKD Stage 3a"],
-            "egfr": 34.5,
-        }
-    )
-    assert matched_karim is not None
-    assert matched_karim["scenario_id"] == "GOLDEN_01_CKD_KETOROLAC"
-
-    # Master Ayan Pediatric
-    matched_ayan = smart_cache.match_scenario(
-        patient_context={
-            "name": "Master Ayan",
-            "age": 8,
-            "conditions": ["Fever"],
-        }
-    )
-    assert matched_ayan is not None
-    assert matched_ayan["scenario_id"] == "GOLDEN_03_PEDIATRIC_ASPIRIN"
 
 
 def test_to_analysis_result_schema_validity():
@@ -147,10 +139,10 @@ def test_api_cache_endpoints(client):
     assert result["clinical_risk"]["risk_score"] == 86.0
     assert result["meta"]["latency_ms"] == 14
 
-    # 4. Analyze endpoint Fast-Path via synthetic blob
+    # 4. Analyze endpoint Fast-Path via explicit scenario_id
     resp = client.post(
         "/api/v1/predict-rx/analyze",
-        files={"prescription_file": ("demo_prescription.png", b"sample-prescription-image-bytes", "image/png")},
+        data={"scenario_id": "GOLDEN_01_CKD_KETOROLAC"},
     )
     assert resp.status_code == 200
     analysis = resp.json()

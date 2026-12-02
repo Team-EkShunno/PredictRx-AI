@@ -372,6 +372,53 @@ export async function analyzePrescription(
   }
 }
 
+export async function recheckMedicationsSafety(
+  medications: Array<{
+    brand_name: string;
+    generic_name?: string | null;
+    form?: string | null;
+    strength?: string | null;
+    dosage_syntax?: string | null;
+    timing?: string | null;
+    duration_days?: number | null;
+  }>,
+  patientContext: PatientContext
+): Promise<PrescriptionAnalysisResult> {
+  const payloadMeds = medications.map((m) => ({
+    brand_name: m.brand_name,
+    generic_name: m.generic_name || undefined,
+    form: m.form || undefined,
+    strength: m.strength || undefined,
+    dosage_syntax: m.dosage_syntax || '1+0+1',
+    frequency: m.dosage_syntax || '1+0+1',
+    timing: m.timing || 'After Meal',
+    duration_days: m.duration_days ?? undefined,
+    duration: m.duration_days ? `${m.duration_days} days` : undefined,
+  }));
+
+  try {
+    const response = await apiClient.post<PrescriptionAnalysisResult>('/api/v1/predict-rx/analyze', {
+      patient_context: patientContext,
+      medications: payloadMeds,
+    });
+    analysisStore.unshift(response.data);
+    return response.data;
+  } catch (error) {
+    if (ENABLE_MOCK_FALLBACK) {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const fakeFile = new File(['recheck'], 'inline_recheck.json', { type: 'application/json' });
+      const ctxWithMeds: PatientContext = {
+        ...patientContext,
+        current_medications: payloadMeds.map((m) => `${m.brand_name} (${m.dosage_syntax})`),
+      };
+      const result = resolveDynamicAnalysisResult(fakeFile, ctxWithMeds);
+      analysisStore.unshift(result);
+      return result;
+    }
+    throw error;
+  }
+}
+
 export async function getPrescriptionHistory(): Promise<PrescriptionAnalysisResult[]> {
   try {
     const response = await apiClient.get<PrescriptionAnalysisResult[]>('/api/v1/predict-rx/prescriptions');

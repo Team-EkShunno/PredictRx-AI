@@ -87,6 +87,8 @@ class EvidenceCitationSchema(BaseModel):
     title: str
     year: int
     url: Optional[str] = None
+    quote: Optional[str] = None
+    relevance_score: Optional[float] = None
 
 
 class ClinicalRiskAnalysisSchema(BaseModel):

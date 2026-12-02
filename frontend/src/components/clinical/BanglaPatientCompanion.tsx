@@ -419,12 +419,24 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
       return;
     }
 
-    const patientDisplay = isBn
-      ? (data.patient_name_bengali || patientName || 'সম্মানিত রোগী')
-      : (patientName || 'Valued Patient');
-    const dateDisplay = isBn
-      ? (data.date_bengali || new Date().toISOString().split('T')[0])
-      : new Date().toISOString().split('T')[0];
+    const escapeHtml = (val: unknown): string =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+
+    const patientDisplay = escapeHtml(
+      isBn
+        ? (data.patient_name_bengali || patientName || 'সম্মানিত রোগী')
+        : (patientName || 'Valued Patient')
+    );
+    const dateDisplay = escapeHtml(
+      isBn
+        ? (data.date_bengali || new Date().toISOString().split('T')[0])
+        : new Date().toISOString().split('T')[0]
+    );
 
     const criticalWarningHtml = data.critical_safety_notice_bengali
       ? `
@@ -433,7 +445,7 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
             ⚠️ ${isBn ? 'জরুরী স্বাস্থ্য সতর্কতা (Important Safety Warning)' : 'Important Safety Warning'}
           </div>
           <div style="color: #7f1d1d; font-size: 11px; margin-top: 4px; line-height: 1.4;">
-            ${getSafetyNoticeDisplay(data.critical_safety_notice_bengali)}
+            ${escapeHtml(getSafetyNoticeDisplay(data.critical_safety_notice_bengali))}
           </div>
         </div>
       `
@@ -441,12 +453,13 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
 
     const medicinesHtml = (data?.medicines || [])
       .map((m, idx) => {
-        const brand = isBn ? (m.bengali_brand_name || m.brand_name) : m.brand_name;
-        const dose = getDosageDisplay(m.dosage_bengali);
-        const timing = getTimingDisplay(m.timing_bengali);
-        const duration = getDurationDisplay(m.duration_bengali);
-        const purpose = getPurposeDisplay(m.purpose_bengali, m.generic_name);
-        const warnings = getSpecialWarningsDisplay(m.safety_warnings_bengali, m.generic_name);
+        const brand = escapeHtml(isBn ? (m.bengali_brand_name || m.brand_name) : m.brand_name);
+        const generic = escapeHtml(m.generic_name);
+        const dose = escapeHtml(getDosageDisplay(m.dosage_bengali));
+        const timing = escapeHtml(getTimingDisplay(m.timing_bengali));
+        const duration = escapeHtml(getDurationDisplay(m.duration_bengali));
+        const purpose = escapeHtml(getPurposeDisplay(m.purpose_bengali, m.generic_name));
+        const warnings = getSpecialWarningsDisplay(m.safety_warnings_bengali, m.generic_name).map(escapeHtml);
 
         const warningsHtml =
           warnings && warnings.length > 0
@@ -462,7 +475,7 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
             <div style="display: flex; justify-content: space-between; align-items: baseline; border-bottom: 1px solid #f1f5f9; padding-bottom: 6px; margin-bottom: 8px;">
               <div>
                 <span style="font-size: 14px; font-weight: 700; color: #0f172a;">${brand}</span>
-                <span style="font-size: 11px; color: #64748b; margin-left: 6px;">(${m.generic_name})</span>
+                <span style="font-size: 11px; color: #64748b; margin-left: 6px;">(${generic})</span>
               </div>
               <span style="background: #f1f5f9; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: 600; color: #475569;">
                 ${isBn ? `ওষুধ ${idx + 1}` : `Medication ${idx + 1}`}
@@ -567,11 +580,11 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
         ${medicinesHtml}
 
         <div style="background: #f1f5f9; padding: 10px 14px; border-radius: 6px; font-size: 11px; color: #475569; margin-top: 14px;">
-          <strong>${isBn ? 'জরুরী পরামর্শ:' : 'Emergency Advisory:'}</strong> ${getEmergencyInstructionsDisplay(data?.emergency_instructions_bengali)}
+          <strong>${isBn ? 'জরুরী পরামর্শ:' : 'Emergency Advisory:'}</strong> ${escapeHtml(getEmergencyInstructionsDisplay(data?.emergency_instructions_bengali))}
         </div>
 
         <div class="footer">
-          <div>${isBn ? 'চিকিৎসক অনুমোদিত ব্যাখ্যা: ' : 'Clinician Approved Explanation: '}<strong>${data.reviewer_name || (isBn ? 'নিবন্ধিত চিকিৎসক দ্বারা যাচাইকৃত' : 'Verified by Registered Physician')}</strong></div>
+          <div>${isBn ? 'চিকিৎসক অনুমোদিত ব্যাখ্যা: ' : 'Clinician Approved Explanation: '}<strong>${escapeHtml(data.reviewer_name || (isBn ? 'নিবন্ধিত চিকিৎসক দ্বারা যাচাইকৃত' : 'Verified by Registered Physician'))}</strong></div>
           <div>PredictRx-AI Bangladesh Pharmacovigilance Platform • Verified CDSS v1.4</div>
         </div>
 

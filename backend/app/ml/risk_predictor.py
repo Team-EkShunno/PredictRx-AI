@@ -40,19 +40,40 @@ FEATURE_NAMES = [
     "diuretic_prescribed",
     "nephrotoxic_interaction",
     "triple_whammy",
+    "anticoagulant_prescribed",
+    "steroid_prescribed",
+    "hepatic_impairment",
+    "qt_prolonging_count",
 ]
 
 NSAID_NAMES = ["ketorolac", "diclofenac", "naproxen", "ibuprofen", "aceclofenac", "indomethacin", "piroxicam"]
 ARB_ACEI_NAMES = ["olmesartan", "losartan", "ramipril", "enalapril", "amlodipine + olmesartan", "telmisartan", "valsartan"]
 DIURETIC_NAMES = ["furosemide", "lasix", "hydrochlorothiazide", "spironolactone", "indapamide"]
+ANTICOAGULANT_NAMES = ["warfarin", "rivaroxaban", "apixaban", "clopidogrel", "aspirin", "heparin"]
+STEROID_NAMES = ["prednisolone", "dexamethasone", "hydrocortisone", "deflazacort", "methylprednisolone"]
+QT_PROLONGING_NAMES = [
+    "azithromycin",
+    "ciprofloxacin",
+    "levofloxacin",
+    "moxifloxacin",
+    "domperidone",
+    "ondansetron",
+    "quetiapine",
+    "amiodarone",
+    "amitriptyline",
+    "escitalopram",
+    "fluconazole",
+]
 
 
 class ClinicalRiskPredictor:
-    """Singleton ML predictor using XGBoost and SHAP TreeExplainer."""
+    """Singleton Multi-Output ML predictor using XGBoost and SHAP TreeExplainer."""
 
     _instance = None
     model = None
     explainer = None
+    models: Dict[str, Any] = {}
+    explainers: Dict[str, Any] = {}
 
     def __new__(cls):
         if cls._instance is None:
@@ -64,13 +85,25 @@ class ClinicalRiskPredictor:
         model_path = Path(__file__).resolve().parent / "models" / "clinical_risk_model.joblib"
         if model_path.exists():
             try:
-                self.model = joblib.load(str(model_path))
-                self.explainer = shap.TreeExplainer(self.model)
-                logger.info(f"Loaded XGBoost clinical risk model from {model_path}")
+                loaded = joblib.load(str(model_path))
+                if isinstance(loaded, dict):
+                    self.models = loaded
+                    self.explainers = {k: shap.TreeExplainer(m) for k, m in loaded.items()}
+                    self.model = loaded.get("aki")
+                    self.explainer = self.explainers.get("aki")
+                    logger.info(f"Loaded Multi-Output XGBoost bundle ({list(loaded.keys())}) from {model_path}")
+                else:
+                    self.model = loaded
+                    self.explainer = shap.TreeExplainer(loaded)
+                    self.models = {"aki": loaded}
+                    self.explainers = {"aki": self.explainer}
+                    logger.info(f"Loaded single-output XGBoost model from {model_path}")
             except Exception as exc:
                 logger.error(f"Failed to load XGBoost model from {model_path}: {exc}")
                 self.model = None
                 self.explainer = None
+                self.models = {}
+                self.explainers = {}
         else:
             logger.warning(f"XGBoost model file not found at {model_path}. Using fallback heuristics.")
 
@@ -112,6 +145,14 @@ class ClinicalRiskPredictor:
 
         nephrotoxic_interaction = 1 if (nsaid_prescribed and arb_acei_prescribed) else 0
         triple_whammy = 1 if (nsaid_prescribed and arb_acei_prescribed and diuretic_prescribed) else 0
+        anticoagulant_prescribed = 1 if any(any(a in g for a in ANTICOAGULANT_NAMES) for g in all_generics) else 0
+        steroid_prescribed = 1 if any(any(s in g for s in STEROID_NAMES) for g in all_generics) else 0
+        hepatic_impairment = int(
+            any("hepat" in c or "liver" in c or "cirrho" in c for c in cond_lower)
+        )
+        qt_prolonging_count = sum(
+            1 for g in all_generics if any(qt in g for qt in QT_PROLONGING_NAMES)
+        )
 
         row = {
             "age": float(patient.age),
@@ -131,6 +172,10 @@ class ClinicalRiskPredictor:
             "diuretic_prescribed": diuretic_prescribed,
             "nephrotoxic_interaction": nephrotoxic_interaction,
             "triple_whammy": triple_whammy,
+            "anticoagulant_prescribed": anticoagulant_prescribed,
+            "steroid_prescribed": steroid_prescribed,
+            "hepatic_impairment": hepatic_impairment,
+            "qt_prolonging_count": int(qt_prolonging_count),
         }
         return pd.DataFrame([row])
 
@@ -140,57 +185,58 @@ class ClinicalRiskPredictor:
         medications: List[ValidatedMedicineSchema],
         interactions: List[DrugInteractionSchema],
     ) -> ClinicalRiskAnalysisSchema:
-        """Run ML prediction and generate SHAP waterfall explanations."""
+        """Run Multi-Output ML predictions (AKI, GI Bleed, CV) and SHAP explanations."""
         features_df = self.extract_features(patient, medications, interactions)
         shap_factors: List[ShapContributionSchema] = []
 
-        if self.model is not None and self.explainer is not None:
-            # 1. Real XGBoost Prediction
-            aki_pred = float(self.model.predict(features_df)[0])
+        if self.models and self.explainers:
+            aki_pred = float(self.models["aki"].predict(features_df)[0])
             aki_risk = round(float(np.clip(aki_pred, 5.0, 95.0)), 1)
 
-            # 2. Real SHAP TreeExplainer Values
-            shap_values = self.explainer.shap_values(features_df)[0]
+            if "gi_bleed" in self.models:
+                gi_pred = float(self.models["gi_bleed"].predict(features_df)[0])
+                gi_bleed_risk = round(float(np.clip(gi_pred, 4.0, 92.0)), 1)
+            else:
+                gi_bleed_risk = 6.0
 
-            # Interpret top SHAP contributors
-            for feat_name, shap_val in zip(FEATURE_NAMES, shap_values):
+            if "cardio" in self.models:
+                cv_pred = float(self.models["cardio"].predict(features_df)[0])
+                cardio_risk = round(float(np.clip(cv_pred, 4.0, 92.0)), 1)
+            else:
+                cardio_risk = round(min(aki_risk * 0.45, 60.0), 1)
+
+            # Aggregate SHAP attributions across all trained risk heads (keeping strongest per feature)
+            best_shap_by_feat: Dict[str, float] = {}
+            for _head, exp in self.explainers.items():
+                sv = exp.shap_values(features_df)[0]
+                for feat_name, shap_val in zip(FEATURE_NAMES, sv):
+                    if feat_name not in best_shap_by_feat or abs(shap_val) > abs(best_shap_by_feat[feat_name]):
+                        best_shap_by_feat[feat_name] = float(shap_val)
+
+            for feat_name, shap_val in best_shap_by_feat.items():
                 val = features_df[feat_name].iloc[0]
                 if abs(shap_val) < 0.8:
-                    continue  # Ignore minor noise
-
-                # Clinical mapping for human-readable waterfall
+                    continue
                 factor = self._map_shap_feature(feat_name, val, shap_val, patient)
                 if factor:
                     shap_factors.append(factor)
 
-            # Sort by absolute impact descending
             shap_factors.sort(key=lambda s: abs(s.impact_score), reverse=True)
-            shap_factors = shap_factors[:5]  # Top 5 most influential drivers
+            shap_factors = shap_factors[:5]
         else:
             # Resilient fallback
             aki_risk = 75.0 if any(i.severity == "CRITICAL" for i in interactions) else 25.0
-
-        # GI Bleed Risk calculation (NSAID + Age + Duration)
-        has_nsaid = features_df["nsaid_prescribed"].iloc[0] == 1
-        nsaid_days = features_df["nsaid_duration_days"].iloc[0]
-        gi_risk = 6.0
-        if has_nsaid:
-            gi_risk += 25.0
-            if nsaid_days > 5:
-                gi_risk += 35.0
-            if patient.age >= 65:
-                gi_risk += 18.0
-        gi_bleed_risk = round(min(gi_risk, 90.0), 1)
+            gi_bleed_risk = 20.0
+            cardio_risk = 15.0
 
         # Overall risk score calibration & Clinical Safety Floor
         has_critical_interaction = any(i.severity == "CRITICAL" for i in interactions)
         has_high_interaction = any(i.severity == "HIGH" for i in interactions)
 
-        overall_score = round(max(aki_risk, gi_bleed_risk if has_nsaid else aki_risk), 1)
+        overall_score = round(max(aki_risk, gi_bleed_risk, cardio_risk), 1)
         if has_critical_interaction:
             overall_score = max(overall_score, 84.0)
-            cardio_risk = 68.0
-            # Ensure Critical Drug Collision is surfaced in SHAP attribution cards
+            cardio_risk = max(cardio_risk, 68.0)
             if not any("Collision" in s.feature or "Interaction" in s.category for s in shap_factors):
                 crit_inter = next(i for i in interactions if i.severity == "CRITICAL")
                 shap_factors.insert(
@@ -205,9 +251,6 @@ class ClinicalRiskPredictor:
                 )
         elif has_high_interaction:
             overall_score = max(overall_score, 62.0)
-            cardio_risk = round(min(overall_score * 0.45, 60.0), 1)
-        else:
-            cardio_risk = round(min(overall_score * 0.45, 60.0), 1)
 
         # Risk classification
         if overall_score >= 70.0:
@@ -308,5 +351,37 @@ class ClinicalRiskPredictor:
                 impact_score=score_norm,
                 category="Dosage",
                 clinical_explanation="Concurrent polypharmacy increases cumulative organ burden and multi-drug interaction risk.",
+            )
+        elif name == "anticoagulant_prescribed" and val == 1:
+            return ShapContributionSchema(
+                feature="Anticoagulant / Antiplatelet Exposure",
+                value="Prescribed",
+                impact_score=score_norm,
+                category="Interaction",
+                clinical_explanation="Concurrent anticoagulant or antiplatelet therapy significantly amplifies GI and systemic hemorrhage risk.",
+            )
+        elif name == "steroid_prescribed" and val == 1:
+            return ShapContributionSchema(
+                feature="Systemic Corticosteroid Exposure",
+                value="Prescribed",
+                impact_score=score_norm,
+                category="Dosage",
+                clinical_explanation="Corticosteroids impair gastric mucosal protection and compound NSAID-induced GI ulceration.",
+            )
+        elif name == "hepatic_impairment" and val == 1:
+            return ShapContributionSchema(
+                feature="Hepatic Impairment",
+                value="Present",
+                impact_score=score_norm,
+                category="Patient Condition",
+                clinical_explanation="Impaired hepatic metabolism reduces drug clearance and increases coagulopathy/bleeding risk.",
+            )
+        elif name == "qt_prolonging_count" and val >= 1:
+            return ShapContributionSchema(
+                feature=f"QT-Prolonging Drug Load ({int(val)} Agent{'s' if int(val) > 1 else ''})",
+                value=int(val),
+                impact_score=score_norm,
+                category="Interaction",
+                clinical_explanation="Additive QT-interval prolongation elevates risk of Torsades de Pointes arrhythmia.",
             )
         return None

@@ -69,6 +69,37 @@ def get_optional_user(
         return None
 
 
+CLINICIAN_ROLES = {"doctor", "pharmacist", "admin", "clinician"}
+
+
+def require_clinician_access(
+    db: Session = Depends(get_db),
+    auth_header: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+) -> Optional[User]:
+    """
+    Enforce JWT authentication and clinician RBAC on PHI/clinical endpoints
+    when REQUIRE_AUTH_FOR_PHI is enabled. In demo mode (REQUIRE_AUTH_FOR_PHI=False),
+    unauthenticated access is permitted, while authenticated non-clinician tokens
+    are still rejected.
+    """
+    if settings.REQUIRE_AUTH_FOR_PHI:
+        user = get_current_user(db=db, auth_header=auth_header)
+        if (user.role or "").lower() not in CLINICIAN_ROLES:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Clinician role (doctor, pharmacist, or admin) required to access PHI.",
+            )
+        return user
+
+    user = get_optional_user(db=db, auth_header=auth_header)
+    if user is not None and (user.role or "").lower() not in CLINICIAN_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Clinician role (doctor, pharmacist, or admin) required to access PHI.",
+        )
+    return user
+
+
 def get_language(
     request: Request,
     user: Optional[User] = Depends(get_optional_user),

@@ -114,7 +114,14 @@ class AnthropicExtractor:
         self.last_model_used: Optional[str] = self.model
         self.last_provider_used: str = "anthropic"
 
-    def extract(self, image: bytes, media_type: str = "image/jpeg") -> RawPrescription:
+    def extract(
+        self,
+        image: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
         last: Optional[Exception] = None
         encoded = base64.b64encode(image).decode()
         if media_type == "application/pdf":
@@ -133,11 +140,11 @@ class AnthropicExtractor:
                 resp = self.client.messages.create(
                     model=self.model,
                     max_tokens=4000,
-                    temperature=0,
+                    temperature=temperature,
                     system=SYSTEM_PROMPT,
                     tools=[TOOL],
                     tool_choice={"type": "tool", "name": "record_prescription"},
-                    messages=[{"role": "user", "content": [media_block, {"type": "text", "text": USER_PROMPT}]}],
+                    messages=[{"role": "user", "content": [media_block, {"type": "text", "text": prompt_override or USER_PROMPT}]}],
                 )
                 block = next((b for b in resp.content if b.type == "tool_use"), None)
                 if block is None:
@@ -179,34 +186,50 @@ class GeminiExtractor:
         self.fallback_models = [
             self.model,
             "gemini-2.5-flash",
+            "gemini-2.5-pro",
             "gemini-2.5-flash-lite",
             "gemini-2.0-flash",
-            "gemini-3.8-flash",
-            "gemini-3.5-flash-lite",
         ]
         self.last_model_used: Optional[str] = None
         self.last_provider_used: str = "gemini"
 
-    def extract(self, image_bytes: bytes, media_type: str = "image/jpeg") -> RawPrescription:
+    def extract(
+        self,
+        image_bytes: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
         from google.genai import types
 
         part = types.Part.from_bytes(data=image_bytes, mime_type=media_type)
         last_err: Optional[Exception] = None
         seen = set()
 
-        for m in self.fallback_models:
+        models_order = list(self.fallback_models)
+        if prefer_diverse and "gemini-2.5-pro" in models_order:
+            models_order = ["gemini-2.5-pro"] + [m for m in models_order if m != "gemini-2.5-pro"]
+
+        for m in models_order:
             if not m or m in seen:
                 continue
             seen.add(m)
             for attempt in range(self.retries_per_model + 1):
                 try:
-                    logger.info("Gemini extraction trying model=%s (attempt=%d, prompt=%s)", m, attempt + 1, PROMPT_VERSION)
+                    logger.info(
+                        "Gemini extraction trying model=%s temp=%.2f (attempt=%d, prompt=%s)",
+                        m,
+                        temperature,
+                        attempt + 1,
+                        PROMPT_VERSION,
+                    )
                     resp = self.client.models.generate_content(
                         model=m,
-                        contents=[part, USER_PROMPT],
+                        contents=[part, prompt_override or USER_PROMPT],
                         config=types.GenerateContentConfig(
                             system_instruction=SYSTEM_PROMPT,
-                            temperature=0.0,
+                            temperature=temperature,
                             response_mime_type="application/json",
                             response_schema=RawPrescription,
                         ),
@@ -241,11 +264,25 @@ class ResilientExtractor:
         self.last_provider_used: Optional[str] = None
         self.last_model_used: Optional[str] = None
 
-    def extract(self, image: bytes, media_type: str = "image/jpeg") -> RawPrescription:
+    def extract(
+        self,
+        image: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
         errors: List[str] = []
-        for provider_name, ext in self.providers:
+        providers = list(reversed(self.providers)) if (prefer_diverse and len(self.providers) > 1) else self.providers
+        for provider_name, ext in providers:
             try:
-                res = ext.extract(image, media_type)
+                res = ext.extract(
+                    image,
+                    media_type,
+                    temperature=temperature,
+                    prompt_override=prompt_override,
+                    prefer_diverse=prefer_diverse,
+                )
                 self.last_provider_used = getattr(ext, "last_provider_used", provider_name)
                 self.last_model_used = getattr(ext, "last_model_used", None)
                 return res
@@ -263,7 +300,14 @@ class MockExtractor:
         self.last_provider_used = "mock"
         self.last_model_used = "mock-fixture"
 
-    def extract(self, image: bytes, media_type: str = "image/jpeg") -> RawPrescription:
+    def extract(
+        self,
+        image: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
         return self.fixture.model_copy(deep=True)
 
 

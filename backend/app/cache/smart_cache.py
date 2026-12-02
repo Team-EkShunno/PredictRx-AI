@@ -851,6 +851,7 @@ class SmartCacheService:
     _instance = None
     _in_memory_cache: Dict[str, Any] = {}
     _cache_stats = {"hits": 0, "misses": 0, "fast_path_serves": 0}
+    _redis = None
 
     # Known binary hashes for pre-cached demo assets
     # (Matches sample images, frontend synthetic blobs, and demo payloads)
@@ -885,15 +886,49 @@ class SmartCacheService:
         self._in_memory_cache["GOLDEN_03_PEDIATRIC_ASPIRIN"] = GOLDEN_SCENARIO_3_PEDIATRIC_ASPIRIN
         self._in_memory_cache["GOLDEN_04_PORAG_DLB"] = GOLDEN_SCENARIO_4_PORAG_DLB
         self._in_memory_cache["GOLDEN_05_ABDUR_RAHMAN_CKD4"] = GOLDEN_SCENARIO_5_ABDUR_RAHMAN_CKD4
+        self._init_redis()
         logger.info("Initialized PredictRx Smart Cache with 5 Golden Clinical Scenarios")
 
+    def _init_redis(self) -> None:
+        """Connect to Redis if REDIS_URL is configured; otherwise stay in-memory."""
+        try:
+            from app.core.config import settings
+
+            if not settings.REDIS_URL:
+                return
+            import redis  # type: ignore
+
+            client = redis.Redis.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_connect_timeout=1.5,
+                socket_timeout=1.5,
+            )
+            client.ping()
+            self._redis = client
+            logger.info("PredictRx Smart Cache connected to Redis backend.")
+        except Exception as exc:
+            self._redis = None
+            logger.warning(f"Redis Smart Cache unavailable ({exc}); using in-memory cache.")
+
     def get_by_hash(self, file_hash: str) -> Optional[Dict[str, Any]]:
-        """Look up pre-computed scenario by SHA-256 binary hash."""
+        """Look up pre-computed scenario by SHA-256 binary hash (Redis + in-memory)."""
         scenario_id = self.KNOWN_HASHES.get(file_hash)
         if scenario_id and scenario_id in self._in_memory_cache:
             self._cache_stats["hits"] += 1
             self._cache_stats["fast_path_serves"] += 1
             return self._in_memory_cache[scenario_id]
+
+        if self._redis is not None:
+            try:
+                import json
+
+                raw = self._redis.get(f"predictrx:cache:{file_hash}")
+                if raw:
+                    self._cache_stats["hits"] += 1
+                    return json.loads(raw)
+            except Exception as exc:
+                logger.warning(f"Redis get_by_hash failed ({exc}); checking in-memory cache.")
 
         if file_hash in self._in_memory_cache:
             self._cache_stats["hits"] += 1
@@ -907,12 +942,22 @@ class SmartCacheService:
         file_name: Optional[str] = None,
         patient_context: Optional[Dict[str, Any]] = None,
         raw_meds: Optional[List[Dict[str, Any]]] = None,
+        scenario_id: Optional[str] = None,
     ) -> Optional[Dict[str, Any]]:
         """
-        Smart heuristic matching to intercept and serve pre-computed golden scenarios
-        in < 15ms without touching external LLMs.
+        Strict Smart Cache lookup without filename/patient/drug heuristics.
+        Matches ONLY by explicit scenario_id (demo buttons) or exact SHA-256
+        hash of the uploaded file bytes.
         """
-        # 1. Direct hash match
+        # 1. Explicit demo scenario request
+        if scenario_id:
+            scenario = self.get_scenario(scenario_id)
+            if scenario:
+                self._cache_stats["hits"] += 1
+                logger.info(f"Smart Cache HIT via explicit scenario_id [{scenario_id}]")
+                return scenario
+
+        # 2. Direct binary SHA-256 hash match
         if file_bytes:
             h = hashlib.sha256(file_bytes).hexdigest()
             cached = self.get_by_hash(h)
@@ -920,88 +965,24 @@ class SmartCacheService:
                 logger.info(f"Smart Cache HIT via binary SHA-256 hash [{h[:8]}...]")
                 return cached
 
-        # 2. Filename match (for offline tests and filename-based mock runs)
-        fname = (file_name or "").lower()
-        if any(k in fname for k in ["abdur", "rahman", "ashikur", "987", "golden_05", "case_5", "case5"]):
-            self._cache_stats["hits"] += 1
-            logger.info(f"Smart Cache HIT via filename keyword match [{fname}] -> Scenario 5 (Abdur Rahman CKD-4)")
-            return GOLDEN_SCENARIO_5_ABDUR_RAHMAN_CKD4
-
-        if any(k in fname for k in ["bizoran", "rolac", "ketorolac", "rx01", "golden_01", "sample_case_1"]):
-            self._cache_stats["hits"] += 1
-            logger.info(f"Smart Cache HIT via filename keyword match [{fname}] -> Scenario 1")
-            return GOLDEN_SCENARIO_1_CKD_KETOROLAC
-
-        if any(k in fname for k in ["triple", "whammy", "rokeya", "lasix", "rx02", "golden_02", "sample_case_2"]):
-            self._cache_stats["hits"] += 1
-            logger.info(f"Smart Cache HIT via filename keyword match [{fname}] -> Scenario 2")
-            return GOLDEN_SCENARIO_2_TRIPLE_WHAMMY
-
-        if any(k in fname for k in ["pediatric", "aspirin", "ayan", "child", "reye", "rx03", "golden_03", "sample_case_3"]):
-            self._cache_stats["hits"] += 1
-            logger.info(f"Smart Cache HIT via filename keyword match [{fname}] -> Scenario 3")
-            return GOLDEN_SCENARIO_3_PEDIATRIC_ASPIRIN
-
-        if any(k in fname for k in ["golden_04", "sample_case_4"]):
-            self._cache_stats["hits"] += 1
-            logger.info(f"Smart Cache HIT via filename keyword match [{fname}] -> Scenario 4 (Porag DLB)")
-            return GOLDEN_SCENARIO_4_PORAG_DLB
-
-        # 3. Patient clinical profile matching (for direct API calls without image uploads)
-        ctx = patient_context or {}
-        p_name = str(ctx.get("name", "")).lower()
-        p_age = ctx.get("age", 45)
-        p_cond = [str(c).lower() for c in ctx.get("conditions", [])]
-        p_egfr = ctx.get("egfr")
-
-        if "abdur" in p_name or "ashikur" in p_name:
-            self._cache_stats["hits"] += 1
-            logger.info("Smart Cache HIT via patient clinical profile (Abdur Rahman / CKD-4) -> Scenario 5")
-            return GOLDEN_SCENARIO_5_ABDUR_RAHMAN_CKD4
-
-        if "karim" in p_name:
-            self._cache_stats["hits"] += 1
-            logger.info("Smart Cache HIT via patient clinical profile (Karim / CKD-3) -> Scenario 1")
-            return GOLDEN_SCENARIO_1_CKD_KETOROLAC
-
-        if "rokeya" in p_name or "heart failure" in "".join(p_cond):
-            self._cache_stats["hits"] += 1
-            logger.info("Smart Cache HIT via patient clinical profile (Rokeya / Triple Whammy) -> Scenario 2")
-            return GOLDEN_SCENARIO_2_TRIPLE_WHAMMY
-
-        if "ayan" in p_name or (p_age and p_age < 12 and "fever" in "".join(p_cond)):
-            self._cache_stats["hits"] += 1
-            logger.info("Smart Cache HIT via patient clinical profile (Ayan / Pediatric) -> Scenario 3")
-            return GOLDEN_SCENARIO_3_PEDIATRIC_ASPIRIN
-
-        if "porag" in p_name and ("dementia" in "".join(p_cond) or "dlb" in "".join(p_cond)):
-            self._cache_stats["hits"] += 1
-            logger.info("Smart Cache HIT via patient clinical profile (Porag / DLB) -> Scenario 4")
-            return GOLDEN_SCENARIO_4_PORAG_DLB
-
-        # 4. Medication list keywords matching
-        if raw_meds:
-            med_names = " ".join([m.get("brand_name", "") + " " + m.get("generic_name", "") for m in raw_meds]).lower()
-            if "linagliptin" in med_names or ("losartan" in med_names and "calcium carbonate" in med_names):
-                self._cache_stats["hits"] += 1
-                return GOLDEN_SCENARIO_5_ABDUR_RAHMAN_CKD4
-            if "ketorolac" in med_names or "rolac" in med_names:
-                self._cache_stats["hits"] += 1
-                return GOLDEN_SCENARIO_1_CKD_KETOROLAC
-            if "furosemide" in med_names or "lasix" in med_names:
-                self._cache_stats["hits"] += 1
-                return GOLDEN_SCENARIO_2_TRIPLE_WHAMMY
-            if "aspirin" in med_names or "ecospirin" in med_names:
-                if p_age < 16:
-                    self._cache_stats["hits"] += 1
-                    return GOLDEN_SCENARIO_3_PEDIATRIC_ASPIRIN
-
         self._cache_stats["misses"] += 1
         return None
 
     def save_analysis(self, file_hash: str, analysis_dict: Dict[str, Any]):
-        """Store newly analyzed prescription into persistent memory cache."""
+        """Store newly analyzed prescription into Redis (if available) and in-memory cache."""
         self._in_memory_cache[file_hash] = analysis_dict
+        if self._redis is not None:
+            try:
+                import json
+                from app.core.config import settings
+
+                self._redis.setex(
+                    f"predictrx:cache:{file_hash}",
+                    settings.REDIS_CACHE_TTL_SECONDS,
+                    json.dumps(analysis_dict, default=str),
+                )
+            except Exception as exc:
+                logger.warning(f"Redis save_analysis failed ({exc}); kept in-memory.")
 
     def get_scenario(self, scenario_id: str) -> Optional[Dict[str, Any]]:
         """Retrieve pre-seeded scenario by key."""

@@ -24,8 +24,13 @@ async def lifespan(app: FastAPI):
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
     # Production secret safety check
-    if settings.ENVIRONMENT.lower() == "production" and settings.SECRET_KEY == DEFAULT_DEV_SECRET_KEY:
-        msg = "SECURITY CRITICAL: Default SECRET_KEY is active in production! Configure SECRET_KEY and ENFORCE_PROD_SECRETS=true."
+    if settings.ENVIRONMENT.lower() == "production" and (
+        settings.SECRET_KEY == DEFAULT_DEV_SECRET_KEY or len(settings.SECRET_KEY.strip()) < 32
+    ):
+        msg = (
+            "SECURITY CRITICAL: Default or weak (<32 chars) SECRET_KEY is active in production! "
+            "Configure a strong 32+ character SECRET_KEY."
+        )
         if settings.ENFORCE_PROD_SECRETS:
             logger.critical(msg)
             raise RuntimeError(msg)

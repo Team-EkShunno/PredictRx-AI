@@ -92,15 +92,15 @@ class PdfReportService:
         risk_class = clinical_risk.get("risk_classification", "LOW")
         risk_color = "#dc2626" if score >= 70 else ("#f97316" if score >= 45 else ("#f59e0b" if score >= 25 else "#10b981"))
 
-        # Build table rows for medications
+        # Build table rows for medications (HTML-escaped to prevent XSS)
         med_rows = ""
         for m in meds:
-            b_name = m.get("brand_name", "N/A")
-            g_name = m.get("generic_name", "N/A")
-            f_str = f"{m.get('form', '')} {m.get('strength', '')}".strip()
-            d_syn = m.get("dosage_syntax", "1+0+1")
-            dur = f"{m.get('duration_days')} days" if m.get("duration_days") else (m.get("duration") or "N/A")
-            tim = m.get("timing", "After Meal")
+            b_name = _esc(m.get("brand_name", "N/A"))
+            g_name = _esc(m.get("generic_name", "N/A"))
+            f_str = _esc(f"{m.get('form', '')} {m.get('strength', '')}".strip())
+            d_syn = _esc(m.get("dosage_syntax", "1+0+1"))
+            dur = _esc(f"{m.get('duration_days')} days" if m.get("duration_days") else (m.get("duration") or "N/A"))
+            tim = _esc(m.get("timing", "After Meal"))
             med_rows += f"""
             <tr>
               <td><strong>{b_name}</strong></td>
@@ -417,20 +417,20 @@ class PdfReportService:
     <span>PredictRx-AI CDSS • {hospital_name}</span>
     <span>{confidential}</span>
   </div>
-  <h1 class="header-title">{title}</h1>
-  <div class="header-sub">{disclaimer_text[:90]}...</div>
+  <h1 class="header-title">{_esc(title)}</h1>
+  <div class="header-sub">{_esc(disclaimer_text[:90])}...</div>
   <div class="meta-grid">
     <div class="meta-item">
-      <strong>{rx_ref_label}</strong>
-      {rx_data.get('prescription_id', 'RX-2026-001')}
+      <strong>{_esc(rx_ref_label)}</strong>
+      {_esc(rx_data.get('prescription_id', 'RX-2026-001'))}
     </div>
     <div class="meta-item">
-      <strong>{analysis_ref_label}</strong>
-      {rx_data.get('analysis_id', 'AN-2026-0941')}
+      <strong>{_esc(analysis_ref_label)}</strong>
+      {_esc(rx_data.get('analysis_id', 'AN-2026-0941'))}
     </div>
     <div class="meta-item">
-      <strong>{date_label}</strong>
-      {rx_data.get('timestamp', '2026-11-17')[:10]}
+      <strong>{_esc(date_label)}</strong>
+      {_esc(str(rx_data.get('timestamp', '2026-11-17'))[:10])}
     </div>
     <div class="meta-item">
       <strong>{'ভাষা' if is_bn else 'Locale'}</strong>
@@ -440,28 +440,28 @@ class PdfReportService:
 </div>
 
 <div class="section-title">
-  <span>{patient_info_title}</span>
+  <span>{_esc(patient_info_title)}</span>
 </div>
 <table class="patient-table">
   <tr>
-    <td class="label">{name_label}</td>
-    <td><strong>{patient.get('name', 'Mohammad Abdul Karim')}</strong></td>
-    <td class="label">{age_gender_label}</td>
-    <td>{patient.get('age', 68)} Yrs / {patient.get('gender', 'Male')}</td>
+    <td class="label">{_esc(name_label)}</td>
+    <td><strong>{_esc(patient.get('name', 'Mohammad Abdul Karim'))}</strong></td>
+    <td class="label">{_esc(age_gender_label)}</td>
+    <td>{_esc(patient.get('age', 68))} Yrs / {_esc(patient.get('gender', 'Male'))}</td>
   </tr>
   <tr>
-    <td class="label">{egfr_label}</td>
+    <td class="label">{_esc(egfr_label)}</td>
     <td class="badge-cell" style="color: {'#dc2626' if (patient.get('egfr') or 90) < 60 else '#10b981'};">
-      {patient.get('egfr', 28.5)} mL/min/1.73m²
+      {_esc(patient.get('egfr', 28.5))} mL/min/1.73m²
     </td>
-    <td class="label">{cr_label}</td>
-    <td class="badge-cell">{patient.get('creatinine', 2.4)} mg/dL</td>
+    <td class="label">{_esc(cr_label)}</td>
+    <td class="badge-cell">{_esc(patient.get('creatinine', 2.4))} mg/dL</td>
   </tr>
   <tr>
-    <td class="label">{bp_label}</td>
-    <td>{patient.get('systolic_bp', 145)}/{patient.get('diastolic_bp', 90)} mmHg</td>
-    <td class="label">{conditions_label}</td>
-    <td>{', '.join(patient.get('conditions', [])) or 'None reported'}</td>
+    <td class="label">{_esc(bp_label)}</td>
+    <td>{_esc(patient.get('systolic_bp', 145))}/{_esc(patient.get('diastolic_bp', 90))} mmHg</td>
+    <td class="label">{_esc(conditions_label)}</td>
+    <td>{_esc(', '.join(str(c) for c in (patient.get('conditions') or [])) or 'None reported')}</td>
   </tr>
 </table>
 
@@ -733,8 +733,9 @@ class PdfReportService:
         lang: str = "en",
     ) -> str:
         """
-        Compile bilingual HTML report and render to PDF via headless Chromium,
-        falling back cleanly to ReportLab pure-Python PDF generation when no browser binary exists.
+        Compile bilingual HTML report and render to PDF via WeasyPrint (portable,
+        Docker-compatible Pango/HarfBuzz Bengali shaping), falling back to headless
+        Chromium and then ReportLab pure-Python PDF generation when unavailable.
         """
         html_content = self.generate_html(report_data, lang=lang)
         temp_dir = tempfile.gettempdir()
@@ -742,6 +743,28 @@ class PdfReportService:
         temp_pdf = os.path.join(temp_dir, f"report_{lang}_{os.getpid()}.pdf")
         final_path = output_path or os.path.join(temp_dir, f"PredictRx_Report_{lang}_{os.getpid()}.pdf")
 
+        # 1. Primary: WeasyPrint (no external browser needed, full Pango/HarfBuzz Bangla shaping)
+        try:
+            import re
+            import weasyprint  # type: ignore
+
+            # Strip remote Google Fonts links so containerized/offline PDF generation never stalls
+            offline_html = re.sub(
+                r'<link[^>]+href="https://fonts\.[^"]+"[^>]*>\s*',
+                "",
+                html_content,
+            ).replace(
+                "'Hind Siliguri'",
+                "'Noto Sans Bengali', 'Hind Siliguri'",
+            )
+            weasyprint.HTML(string=offline_html).write_pdf(final_path)
+            if os.path.exists(final_path) and os.path.getsize(final_path) > 0:
+                logger.info(f"Generated bilingual PDF via WeasyPrint at {final_path} ({os.path.getsize(final_path)} bytes)")
+                return final_path
+        except Exception as exc:
+            logger.warning(f"WeasyPrint PDF unavailable ({exc}); checking headless browser fallback.")
+
+        # 2. Secondary: Headless Chromium / Edge
         browser_path = find_browser_executable()
         if browser_path:
             try:

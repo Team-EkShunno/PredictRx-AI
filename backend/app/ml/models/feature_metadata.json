@@ -1,7 +1,7 @@
 {
-  "model_type": "XGBRegressor",
-  "version": "1.0.0",
-  "trained_date": "2026-11-16",
+  "model_type": "MultiOutputXGBRegressor",
+  "version": "2.0.0",
+  "trained_date": "2026-12-02",
   "n_samples": 5000,
   "features": [
     "age",
@@ -20,16 +20,35 @@
     "arb_acei_prescribed",
     "diuretic_prescribed",
     "nephrotoxic_interaction",
-    "triple_whammy"
+    "triple_whammy",
+    "anticoagulant_prescribed",
+    "steroid_prescribed",
+    "hepatic_impairment",
+    "qt_prolonging_count"
   ],
   "metrics": {
-    "rmse": 2.88,
-    "r2_score": 0.9873
+    "aki": {
+      "rmse": 2.87,
+      "r2_score": 0.9872
+    },
+    "gi_bleed": {
+      "rmse": 2.25,
+      "r2_score": 0.9912
+    },
+    "cardio": {
+      "rmse": 2.31,
+      "r2_score": 0.9838
+    }
   },
-  "target": "aki_risk_percentage",
+  "targets": [
+    "aki_risk_percentage",
+    "gi_bleed_risk_percentage",
+    "cardiovascular_risk_percentage"
+  ],
   "clinical_guidelines": [
     "KDIGO 2024 CKD Guidelines",
     "CMAJ 2013 Triple Whammy Study",
-    "Beers Criteria 2023"
+    "BNF 2024 Anticoagulant/GI & QT Guidelines",
+    "AGS Beers Criteria 2023"
   ]
 }

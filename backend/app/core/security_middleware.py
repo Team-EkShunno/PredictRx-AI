@@ -16,15 +16,58 @@ logger = get_logger("app.security")
 
 
 class SlidingWindowRateLimiter:
-    """Thread-safe, memory-bounded in-process sliding-window rate limiter."""
+    """Thread-safe sliding-window rate limiter with optional Redis backing and in-memory fallback."""
 
     def __init__(self) -> None:
         self._buckets: Dict[str, Deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
         self._last_prune = time.monotonic()
+        self._redis = None
+        self._redis_checked = False
+
+    def _get_redis(self):
+        if self._redis_checked:
+            return self._redis
+        self._redis_checked = True
+        if not settings.REDIS_URL:
+            return None
+        try:
+            import redis  # type: ignore
+
+            client = redis.Redis.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_connect_timeout=1.0,
+                socket_timeout=1.0,
+            )
+            client.ping()
+            self._redis = client
+            logger.info("RateLimiter connected to Redis backend.")
+        except Exception as exc:
+            self._redis = None
+            logger.warning("Redis RateLimiter unavailable (%s); using in-memory sliding window.", exc)
+        return self._redis
 
     def is_allowed(self, key: str, limit: int, window_seconds: int) -> Tuple[bool, int]:
         """Check and record a request. Returns (allowed, retry_after_seconds)."""
+        r = self._get_redis()
+        if r is not None:
+            try:
+                now_ms = int(time.time() * 1000)
+                cutoff_ms = now_ms - (window_seconds * 1000)
+                redis_key = f"predictrx:rl:{key}"
+                pipe = r.pipeline()
+                pipe.zremrangebyscore(redis_key, 0, cutoff_ms)
+                pipe.zcard(redis_key)
+                pipe.zadd(redis_key, {f"{now_ms}:{uuid.uuid4().hex[:6]}": now_ms})
+                pipe.expire(redis_key, window_seconds + 5)
+                _, current_count, _, _ = pipe.execute()
+                if int(current_count) >= limit:
+                    return False, max(1, window_seconds)
+                return True, 0
+            except Exception as exc:
+                logger.warning("Redis rate check failed (%s); falling back to in-memory.", exc)
+
         now = time.monotonic()
         cutoff = now - window_seconds
 
@@ -52,6 +95,12 @@ class SlidingWindowRateLimiter:
         """Clear all rate-limit buckets (used by automated tests)."""
         with self._lock:
             self._buckets.clear()
+        if self._redis is not None:
+            try:
+                for k in self._redis.scan_iter("predictrx:rl:*"):
+                    self._redis.delete(k)
+            except Exception:
+                pass
 
 
 rate_limiter = SlidingWindowRateLimiter()

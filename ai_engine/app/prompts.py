@@ -39,3 +39,24 @@ USER_PROMPT = (
     "vital signs (systolic_bp, diastolic_bp), on-paper lab values (creatinine_mg_dl, egfr, hba1c), "
     "documented allergies, and diagnosis/chief complaints (diagnosis_or_cc) from this prescription."
 )
+
+
+def build_grounding_correction_prompt(uncertain_items: list[dict]) -> str:
+    """
+    Build a Stage-2 DGDA Grounding self-correction prompt when Pass 1 produced
+    low-confidence or unresolved handwritten brand names.
+    """
+    lines = [
+        USER_PROMPT,
+        "",
+        "SECOND-PASS DGDA GROUNDING SELF-CORRECTION:",
+        "Re-examine the handwritten brand names below carefully against the top Bangladesh DGDA catalog candidates.",
+        "Only select a candidate if the handwritten strokes, strength, and clinical context genuinely match; "
+        "do NOT guess if unreadable.",
+    ]
+    for item in uncertain_items:
+        raw_name = item.get("brand_name", "")
+        candidates = item.get("candidates", [])
+        cand_str = ", ".join(f"{brand} ({generic})" for brand, generic, _score in candidates)
+        lines.append(f"- Pass-1 read '{raw_name}' (confidence={item.get('confidence', 0):.2f}). Top DGDA candidates: [{cand_str}]")
+    return "\n".join(lines)

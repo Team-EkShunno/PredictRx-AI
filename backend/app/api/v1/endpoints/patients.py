@@ -5,9 +5,11 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_clinician_access
 from app.api.v1.endpoints.predict_rx import _format_analysis_result
 from app.db.session import get_db
 from app.models.patient import Patient, PatientClinicalProfile
+from app.models.user import User
 from app.repositories.patient_repo import PatientRepository
 from app.repositories.prescription_repo import PrescriptionRepository
 from app.schemas.analysis import PrescriptionAnalysisResult
@@ -27,6 +29,7 @@ def list_patients(
     skip: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=100),
     db: Session = Depends(get_db),
+    _current_user: Optional[User] = Depends(require_clinician_access),
 ) -> List[PatientFrontendItem]:
     """Retrieve list of patients formatted for frontend display cards."""
     repo = PatientRepository(db)
@@ -69,7 +72,11 @@ def list_patients(
 
 
 @router.get("/{id}", response_model=PatientFrontendItem, summary="Get Patient Details by ID or MRN")
-def get_patient(id: str, db: Session = Depends(get_db)) -> PatientFrontendItem:
+def get_patient(
+    id: str,
+    db: Session = Depends(get_db),
+    _current_user: Optional[User] = Depends(require_clinician_access),
+) -> PatientFrontendItem:
     """Retrieve a patient by ID or MRN."""
     repo = PatientRepository(db)
     patient = None
@@ -116,7 +123,11 @@ def get_patient(id: str, db: Session = Depends(get_db)) -> PatientFrontendItem:
 
 
 @router.get("/{patient_id}/prescriptions", response_model=List[PrescriptionAnalysisResult], summary="Get Patient Prescriptions")
-def get_patient_prescriptions(patient_id: str, db: Session = Depends(get_db)) -> List[PrescriptionAnalysisResult]:
+def get_patient_prescriptions(
+    patient_id: str,
+    db: Session = Depends(get_db),
+    _current_user: Optional[User] = Depends(require_clinician_access),
+) -> List[PrescriptionAnalysisResult]:
     """Retrieve all prescriptions analyzed for a specific patient."""
     p_repo = PatientRepository(db)
     rx_repo = PrescriptionRepository(db)
@@ -141,7 +152,11 @@ def get_patient_prescriptions(patient_id: str, db: Session = Depends(get_db)) ->
 
 
 @router.post("", response_model=PatientResponse, status_code=status.HTTP_201_CREATED, summary="Create Patient")
-def create_patient(patient_in: PatientCreate, db: Session = Depends(get_db)) -> PatientResponse:
+def create_patient(
+    patient_in: PatientCreate,
+    db: Session = Depends(get_db),
+    _current_user: Optional[User] = Depends(require_clinician_access),
+) -> PatientResponse:
     """Create a new patient record with demographic and clinical profile."""
     repo = PatientRepository(db)
     existing = repo.get_by_mrn(patient_in.mrn)

@@ -80,8 +80,42 @@ def test_analyze_critical_ketorolac_prescription(client: TestClient):
     assert rev_data["clinician_review"]["decision"] == "MODIFIED"
 
 
-def test_analyze_multipart_file_upload(client: TestClient):
+def test_analyze_multipart_file_upload(client: TestClient, monkeypatch):
+    import io
+    from PIL import Image
+    import app.api.v1.endpoints.predict_rx as predict_rx_module
+
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), color=(255, 255, 255)).save(buf, format="PNG")
+    file_content = buf.getvalue()
+
+    def _mock_ocr(image: bytes, patient_context=None, votes: int = 1):
+        return {
+            "meta": {"votes": votes, "latency_ms": 5, "ocr_engine": "MockOCR", "legibility": 0.95, "is_prescription": True},
+            "detected_patient": {"name": "Begum Rokeya Sultana", "age": 54, "gender": "Female"},
+            "extracted_prescription": [
+                {
+                    "brand_name": "Angilock 50",
+                    "generic_name": "Losartan Potassium",
+                    "form": "Tablet",
+                    "strength": "50 mg",
+                    "dosage_syntax": "1+0+0",
+                    "timing": "After Meal",
+                    "duration_days": 30,
+                    "confidence": 0.98,
+                    "issues": [],
+                }
+            ],
+            "prescription_level_alerts": [],
+        }
+
+    monkeypatch.setattr(predict_rx_module, "AI_ENGINE_AVAILABLE", True)
+    monkeypatch.setattr(predict_rx_module, "analyze_prescription_image", _mock_ocr)
+
+    from uuid import uuid4
+
     patient_context = {
+        "patient_id": f"PRX-TEST-{uuid4().hex[:6].upper()}",
         "name": "Begum Rokeya Sultana",
         "age": 54,
         "gender": "Female",
@@ -90,7 +124,6 @@ def test_analyze_multipart_file_upload(client: TestClient):
         "current_medications": [],
     }
 
-    file_content = b"Simulated prescription image data bytes"
     files = {"prescription_file": ("prescription_sample.png", file_content, "image/png")}
     data = {"patient_context": json.dumps(patient_context)}
 
