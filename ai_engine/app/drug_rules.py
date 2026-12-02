@@ -7,45 +7,11 @@ and Directorate General of Drug Administration (DGDA) clinical pharmacology guid
 """
 from __future__ import annotations
 
-# Fallback brand -> generic (only well-known BD brands). Porag's DB is the source of truth.
-BRAND_SEED = {
-    "napa": "Paracetamol", "napa extend": "Paracetamol", "ace": "Paracetamol", "fast": "Paracetamol",
-    "sergel": "Esomeprazole", "maxpro": "Esomeprazole",
-    "seclo": "Omeprazole", "losectil": "Omeprazole", "pantodac": "Pantoprazole", "trupan": "Pantoprazole",
-    "ecospirin": "Aspirin", "aspirin": "Aspirin", "aspirin cardio": "Aspirin",
-    "rolac": "Ketorolac Tromethamine", "torax": "Ketorolac Tromethamine", "ketonic": "Ketorolac Tromethamine",
-    "bizoran": "Amlodipine + Olmesartan", "camlosart": "Amlodipine + Olmesartan",
-    "fexo": "Fexofenadine", "monas": "Montelukast", "zimax": "Azithromycin",
-    "ciprocin": "Ciprofloxacin", "filmet": "Metronidazole",
-    "lasix": "Furosemide", "fusid": "Furosemide",
-    "ramiril": "Ramipril", "ramicard": "Ramipril", "ramipril": "Ramipril",
-    "enalapril": "Enalapril", "renitec": "Enalapril", "vasotec": "Enalapril",
-    "lisinopril": "Lisinopril", "inopril": "Lisinopril", "zestril": "Lisinopril",
-    "losartan": "Losartan", "osartil": "Losartan", "angilock": "Losartan",
-    "ultra-k": "Potassium", "potassium": "Potassium", "potassium supplements": "Potassium",
-    "spironolactone": "Spironolactone", "aldactone": "Spironolactone", "spirolac": "Spironolactone",
-    "warfarin": "Warfarin", "warf": "Warfarin",
-    "clopidogrel": "Clopidogrel", "plagril": "Clopidogrel", "anclog": "Clopidogrel",
-    "digoxin": "Digoxin", "methotrexate": "Methotrexate",
-    "theopen": "Theophylline", "theophylline": "Theophylline",
-    "comformin": "Metformin", "glucomin": "Metformin", "metformin": "Metformin",
-    "atova": "Atorvastatin", "lipicon": "Atorvastatin", "atorvastatin": "Atorvastatin",
-    "atorva": "Atorvastatin", "lipitor": "Atorvastatin", "rosuva": "Rosuvastatin", "crestor": "Rosuvastatin",
-    "verapamil": "Verapamil", "diltiazem": "Diltiazem",
-    "etorix": "Etoricoxib", "arcoxia": "Etoricoxib", "etoricoxib": "Etoricoxib",
-    "aclo": "Aceclofenac", "flexi": "Aceclofenac", "aceclofenac": "Aceclofenac",
-    "naprox": "Naproxen", "naprosyn": "Naproxen", "naproxen": "Naproxen",
-    "pantonix": "Pantoprazole", "rabe": "Rabeprazole", "domidon": "Domperidone", "motigut": "Domperidone",
-    "azin": "Azithromycin", "zithrin": "Azithromycin", "cefim": "Cefixime", "cef-3": "Cefixime",
-    "cefotil": "Cefuroxime", "zinnat": "Cefuroxime", "levoxin": "Levofloxacin", "tavanic": "Levofloxacin",
-    "augmentin": "Amoxicillin + Clavulanic Acid", "moxaclav": "Amoxicillin + Clavulanic Acid",
-    "comet": "Metformin", "glucophage": "Metformin", "amaryl": "Glimepiride",
-    "galvus": "Vildagliptin", "dapa": "Dapagliflozin", "empa": "Empagliflozin",
-    "xarelto": "Rivaroxaban", "eliquis": "Apixaban", "deplatt": "Clopidogrel", "clopid": "Clopidogrel",
-    "telfast": "Fexofenadine", "rupa": "Rupatadine", "bilatin": "Bilastine", "montair": "Montelukast",
-    "deltasone": "Prednisolone", "wysolone": "Prednisolone", "prelica": "Pregabalin", "gabapen": "Gabapentin",
-    "queta": "Quetiapine", "qutipin": "Quetiapine", "rivotril": "Clonazepam", "pase": "Clonazepam",
-}
+import json
+from pathlib import Path
+
+_SHARED_SEED_PATH = Path(__file__).resolve().parent / "shared_brand_seed.json"
+BRAND_SEED: dict[str, str] = json.loads(_SHARED_SEED_PATH.read_text(encoding="utf-8"))
 
 # key = lowercase generic substring. All fields optional.
 #  max_duration_days : hard duration ceiling for the course

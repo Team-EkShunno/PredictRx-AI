@@ -38,7 +38,7 @@ import { BanglaPatientCompanion } from '@/components/clinical/BanglaPatientCompa
 import { ClinicianReviewModal } from '@/components/clinical/ClinicianReviewModal';
 import { DemoScenarioSwitcher } from '@/components/clinical/DemoScenarioSwitcher';
 import { PrescriptionScanningModal } from '@/components/clinical/PrescriptionScanningModal';
-import { analyzePrescription, fetchScenarioAnalysis } from '@/services/prescriptionService';
+import { analyzePrescription, fetchScenarioAnalysis, recheckMedicationsSafety } from '@/services/prescriptionService';
 import { downloadReportPdf } from '@/services/reportService';
 import { PatientContext, PrescriptionAnalysisResult } from '@/types';
 import { MEDICAL_SAFETY_DISCLAIMER, GOLDEN_DEMO_SCENARIOS, GoldenDemoScenario, DEMO_PATIENTS_LIST } from '@/constants';
@@ -101,6 +101,10 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   const [isScanningFile, setIsScanningFile] = useState(false);
   const [currentStageIndex, setCurrentStageIndex] = useState(0);
   const [analysisResult, setAnalysisResult] = useState<PrescriptionAnalysisResult | null>(null);
+  const [cachedOcrMeds, setCachedOcrMeds] = useState<PrescriptionAnalysisResult['extracted_prescription'] | null>(null);
+  const [isEditingMeds, setIsEditingMeds] = useState(false);
+  const [editingMeds, setEditingMeds] = useState<PrescriptionAnalysisResult['extracted_prescription']>([]);
+  const [isRechecking, setIsRechecking] = useState(false);
   const [activeTab, setActiveTab] = useState('clinical');
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
@@ -357,7 +361,9 @@ export const PrescriptionAnalysisPage: React.FC = () => {
         setValue('current_meds_text', medList);
       }
 
-      // 8. Mount full CDSS evaluation results immediately
+      // 8. Mount full CDSS evaluation results immediately & cache OCR meds to avoid double Vision call on submit
+      setCachedOcrMeds(result.extracted_prescription || []);
+      setIsEditingMeds(false);
       setAnalysisResult(result);
 
       toast.success(
@@ -391,8 +397,37 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     }
   };
 
+  const handleStartEditMeds = () => {
+    if (!analysisResult) return;
+    setEditingMeds(analysisResult.extracted_prescription.map((m) => ({ ...m })));
+    setIsEditingMeds(true);
+  };
+
+  const handleRerunSafetyCheck = async () => {
+    if (!analysisResult || editingMeds.length === 0) return;
+    setIsRechecking(true);
+    try {
+      const updated = await recheckMedicationsSafety(editingMeds, analysisResult.patient_context);
+      setAnalysisResult(updated);
+      setCachedOcrMeds(updated.extracted_prescription || editingMeds);
+      setIsEditingMeds(false);
+      toast.success(
+        isBn
+          ? 'সংশোধিত ওষুধের তালিকা অনুযায়ী লেয়ার-২ সেফটি চেক সম্পন্ন হয়েছে।'
+          : 'Layer-2 CDSS safety check re-evaluated with edited medications.'
+      );
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : 'Safety re-check failed';
+      toast.error(errMsg);
+    } finally {
+      setIsRechecking(false);
+    }
+  };
+
   const removeFile = () => {
     setFile(null);
+    setCachedOcrMeds(null);
+    setIsEditingMeds(false);
     if (filePreview && !filePreview.startsWith('http')) {
       URL.revokeObjectURL(filePreview);
     }
@@ -443,10 +478,15 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     }, isTestMode ? 20 : 280);
 
     try {
-      const result = await analyzePrescription(file, patientContext);
+      const result =
+        cachedOcrMeds && cachedOcrMeds.length > 0
+          ? await recheckMedicationsSafety(cachedOcrMeds, patientContext)
+          : await analyzePrescription(file, patientContext);
       clearInterval(stageInterval);
       setCurrentStageIndex(WORKFLOW_STAGES.length - 1);
       setAnalysisResult(result);
+      setCachedOcrMeds(result.extracted_prescription || cachedOcrMeds);
+      setIsEditingMeds(false);
       toast.success('Prescription analysis & safety evaluation completed.');
     } catch (err: unknown) {
       clearInterval(stageInterval);
@@ -1007,9 +1047,48 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                         {t('subtitle', 'Bangladesh brand name normalization, dosage syntax, and rule-based safety ceiling checks.')}
                       </CardDescription>
                     </div>
-                    <Badge variant="outline">
-                      {analysisResult.extracted_prescription.length} Medications
-                    </Badge>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">
+                        {analysisResult.extracted_prescription.length} Medications
+                      </Badge>
+                      {analysisResult.extracted_prescription.length > 0 && (
+                        isEditingMeds ? (
+                          <>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => setIsEditingMeds(false)}
+                              disabled={isRechecking}
+                              className="h-7 text-xs"
+                            >
+                              {isBn ? 'বাতিল' : 'Cancel'}
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              onClick={handleRerunSafetyCheck}
+                              disabled={isRechecking}
+                              className="h-7 text-xs bg-teal-600 hover:bg-teal-700 text-white"
+                            >
+                              {isRechecking
+                                ? (isBn ? 'যাচাই চলছে...' : 'Re-checking...')
+                                : (isBn ? 'সেফটি চেক পুনরায় চালান' : 'Re-run Safety Check')}
+                            </Button>
+                          </>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={handleStartEditMeds}
+                            className="h-7 text-xs"
+                          >
+                            {isBn ? 'OCR এডিট করুন' : 'Edit OCR'}
+                          </Button>
+                        )
+                      )}
+                    </div>
                   </div>
                 </CardHeader>
 
@@ -1041,25 +1120,85 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                             </td>
                           </tr>
                         ) : (
-                          analysisResult.extracted_prescription.map((med, idx) => (
+                          (isEditingMeds ? editingMeds : analysisResult.extracted_prescription).map((med, idx) => (
                           <tr key={idx} className={med.issues.some((i) => i.severity === 'CRITICAL') ? 'bg-red-50/30 dark:bg-red-950/20' : ''}>
                             <td className="py-3 px-4 font-semibold text-foreground">
-                              {med.brand_name}
+                              {isEditingMeds ? (
+                                <input
+                                  type="text"
+                                  aria-label={`Brand name ${idx + 1}`}
+                                  value={med.brand_name}
+                                  onChange={(e) => {
+                                    const next = [...editingMeds];
+                                    next[idx] = { ...next[idx], brand_name: e.target.value };
+                                    setEditingMeds(next);
+                                  }}
+                                  className="w-36 rounded border border-input bg-background px-2 py-1 text-xs font-semibold"
+                                />
+                              ) : (
+                                med.brand_name
+                              )}
                               <span className="block text-[10px] text-muted-foreground">
                                 {isBn ? 'ধরন:' : 'Form:'} {translateFormText(med.form || undefined, isBn)} • {isBn ? 'মাত্রা:' : 'Strength:'} {med.strength || (isBn ? 'প্রযোজ্য নয়' : 'N/A')}
                               </span>
                             </td>
                             <td className="py-3 px-4 font-medium text-teal-800 dark:text-teal-300">
-                              {med.generic_name || 'Unmapped Brand'}
+                              {isEditingMeds ? (
+                                <input
+                                  type="text"
+                                  aria-label={`Generic name ${idx + 1}`}
+                                  value={med.generic_name || ''}
+                                  onChange={(e) => {
+                                    const next = [...editingMeds];
+                                    next[idx] = { ...next[idx], generic_name: e.target.value };
+                                    setEditingMeds(next);
+                                  }}
+                                  placeholder="Generic"
+                                  className="w-36 rounded border border-input bg-background px-2 py-1 text-xs"
+                                />
+                              ) : (
+                                med.generic_name || 'Unmapped Brand'
+                              )}
                             </td>
                             <td className="py-3 px-4">
-                              <span className="font-mono font-semibold">{med.dosage_syntax || 'N/A'}</span>
+                              {isEditingMeds ? (
+                                <input
+                                  type="text"
+                                  aria-label={`Dosage syntax ${idx + 1}`}
+                                  value={med.dosage_syntax || ''}
+                                  onChange={(e) => {
+                                    const next = [...editingMeds];
+                                    next[idx] = { ...next[idx], dosage_syntax: e.target.value };
+                                    setEditingMeds(next);
+                                  }}
+                                  className="w-24 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
+                                />
+                              ) : (
+                                <span className="font-mono font-semibold">{med.dosage_syntax || 'N/A'}</span>
+                              )}
                               <span className="block text-[10px] text-muted-foreground">{translateTimingText(med.timing || undefined, isBn)}</span>
                             </td>
                             <td className="py-3 px-4">
-                              <span className={med.duration_days && med.duration_days > 5 && (med.generic_name?.toLowerCase().includes('ketorolac') || /rolac|torax|ketonic/i.test(med.brand_name)) ? 'font-bold text-red-600 dark:text-red-400' : ''}>
-                                {med.duration_days ? `${med.duration_days} ${isBn ? 'দিন' : 'days'}` : (isBn ? 'চলমান' : 'Continue')}
-                              </span>
+                              {isEditingMeds ? (
+                                <input
+                                  type="number"
+                                  min={1}
+                                  max={365}
+                                  aria-label={`Duration days ${idx + 1}`}
+                                  value={med.duration_days ?? ''}
+                                  onChange={(e) => {
+                                    const next = [...editingMeds];
+                                    const val = e.target.value ? Number(e.target.value) : null;
+                                    next[idx] = { ...next[idx], duration_days: val };
+                                    setEditingMeds(next);
+                                  }}
+                                  className="w-20 rounded border border-input bg-background px-2 py-1 text-xs"
+                                />
+                              ) : (
+                                <span className={med.duration_days && med.duration_days > 5 && (med.generic_name?.toLowerCase().includes('ketorolac') || /rolac|torax|ketonic/i.test(med.brand_name)) ? 'font-bold text-red-600 dark:text-red-400' : ''}>
+                                  {med.duration_days ? `${med.duration_days} ${isBn ? 'দিন' : 'days'}` : (isBn ? 'চলমান' : 'Continue')}
+                                </span>
+                              )}
                             </td>
                             <td className="py-3 px-4">
                               {med.syntax_valid ? (

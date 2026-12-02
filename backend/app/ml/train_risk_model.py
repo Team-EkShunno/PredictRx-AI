@@ -33,6 +33,10 @@ FEATURE_NAMES = [
     "diuretic_prescribed",
     "nephrotoxic_interaction",
     "triple_whammy",
+    "anticoagulant_prescribed",
+    "steroid_prescribed",
+    "hepatic_impairment",
+    "qt_prolonging_count",
 ]
 
 
@@ -69,14 +73,16 @@ def generate_synthetic_clinical_cohort(n_samples: int = 5000, random_seed: int =
 
     nephrotoxic_interaction = ((nsaid_prescribed == 1) & (arb_acei_prescribed == 1)).astype(int)
     triple_whammy = ((nsaid_prescribed == 1) & (arb_acei_prescribed == 1) & (diuretic_prescribed == 1)).astype(int)
+    anticoagulant_prescribed = (rng.random(n_samples) < (0.08 + 0.002 * (age - 18))).astype(int)
+    steroid_prescribed = (rng.random(n_samples) < 0.14).astype(int)
+    hepatic_impairment = (rng.random(n_samples) < 0.09).astype(int)
+    qt_prolonging_count = rng.choice([0, 1, 2, 3], size=n_samples, p=[0.62, 0.25, 0.10, 0.03])
 
     # -------------------------------------------------------------
-    # Clinical Risk Formula (KDIGO 2024, CMAJ Triple Whammy)
+    # Clinical Risk Formulas (KDIGO 2024, CMAJ Triple Whammy, BNF GI/CV)
     # -------------------------------------------------------------
-    base_risk = 12.0
-
-    risk = (
-        base_risk
+    aki_raw = (
+        12.0
         + (age >= 65) * 12.0
         + (egfr < 30) * 32.0
         + ((egfr >= 30) & (egfr < 60)) * 20.0
@@ -88,12 +94,39 @@ def generate_synthetic_clinical_cohort(n_samples: int = 5000, random_seed: int =
         + (nsaid_ceiling_breach == 1) * 22.0
         + (nephrotoxic_interaction == 1) * 18.0
         + (triple_whammy == 1) * 25.0
-        # Synergistic acute nephrotoxic collapse (CKD + ARB + Prolonged NSAID)
         + ((egfr < 45) & (nephrotoxic_interaction == 1) & (nsaid_ceiling_breach == 1)) * 14.0
         + rng.normal(0, 2.5, size=n_samples)
     )
+    aki_risk = np.clip(aki_raw, 5.0, 95.0)
 
-    aki_risk = np.clip(risk, 5.0, 95.0)
+    gi_raw = (
+        6.0
+        + (age >= 65) * 15.0
+        + (nsaid_prescribed == 1) * 24.0
+        + (nsaid_ceiling_breach == 1) * 28.0
+        + (anticoagulant_prescribed == 1) * 20.0
+        + ((nsaid_prescribed == 1) & (anticoagulant_prescribed == 1)) * 18.0
+        + (steroid_prescribed == 1) * 12.0
+        + ((nsaid_prescribed == 1) & (steroid_prescribed == 1)) * 14.0
+        + (hepatic_impairment == 1) * 12.0
+        + rng.normal(0, 2.2, size=n_samples)
+    )
+    gi_bleed_risk = np.clip(gi_raw, 4.0, 92.0)
+
+    cv_raw = (
+        8.0
+        + (age >= 65) * 14.0
+        + (has_hypertension == 1) * 10.0
+        + (systolic_bp >= 160) * 14.0
+        + (has_diabetes == 1) * 9.0
+        + (hba1c > 8.5) * 7.0
+        + (nsaid_prescribed == 1) * 9.0
+        + (qt_prolonging_count == 1) * 10.0
+        + (qt_prolonging_count >= 2) * 26.0
+        + (triple_whammy == 1) * 12.0
+        + rng.normal(0, 2.2, size=n_samples)
+    )
+    cardio_risk = np.clip(cv_raw, 4.0, 92.0)
 
     df = pd.DataFrame({
         "age": age,
@@ -113,14 +146,20 @@ def generate_synthetic_clinical_cohort(n_samples: int = 5000, random_seed: int =
         "diuretic_prescribed": diuretic_prescribed,
         "nephrotoxic_interaction": nephrotoxic_interaction,
         "triple_whammy": triple_whammy,
+        "anticoagulant_prescribed": anticoagulant_prescribed,
+        "steroid_prescribed": steroid_prescribed,
+        "hepatic_impairment": hepatic_impairment,
+        "qt_prolonging_count": qt_prolonging_count,
         "aki_risk_percentage": aki_risk,
+        "gi_bleed_risk_percentage": gi_bleed_risk,
+        "cardiovascular_risk_percentage": cardio_risk,
     })
 
     return df
 
 
 def train_and_export_model():
-    """Train XGBoost regressor, calculate metrics, and save artifacts."""
+    """Train Multi-Output XGBoost regressors (AKI, GI Bleed, CV), calculate metrics, and save artifacts."""
     output_dir = Path(__file__).resolve().parent / "models"
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -128,50 +167,59 @@ def train_and_export_model():
     df = generate_synthetic_clinical_cohort(n_samples=5000)
 
     X = df[FEATURE_NAMES]
-    y = df["aki_risk_percentage"]
+    targets = {
+        "aki": "aki_risk_percentage",
+        "gi_bleed": "gi_bleed_risk_percentage",
+        "cardio": "cardiovascular_risk_percentage",
+    }
 
-    X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.20, random_state=42)
+    models_bundle = {}
+    metrics_summary = {}
 
-    print("Training XGBoost Clinical Risk Regressor...")
-    model = xgb.XGBRegressor(
-        n_estimators=120,
-        max_depth=4,
-        learning_rate=0.08,
-        subsample=0.85,
-        colsample_bytree=0.85,
-        objective="reg:squarederror",
-        random_state=42,
-    )
-    model.fit(X_train, y_train)
+    for key, target_col in targets.items():
+        y = df[target_col]
+        X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.20, random_state=42)
+        print(f"Training XGBoost Regressor for [{key}] ({target_col})...")
+        reg = xgb.XGBRegressor(
+            n_estimators=120,
+            max_depth=4,
+            learning_rate=0.08,
+            subsample=0.85,
+            colsample_bytree=0.85,
+            objective="reg:squarederror",
+            random_state=42,
+        )
+        reg.fit(X_train, y_train)
+        preds = reg.predict(X_test)
+        rmse = float(np.sqrt(mean_squared_error(y_test, preds)))
+        r2 = float(r2_score(y_test, preds))
+        print(f"  [{key}] RMSE = {rmse:.2f}%, R^2 = {r2:.4f}")
+        models_bundle[key] = reg
+        metrics_summary[key] = {"rmse": round(rmse, 2), "r2_score": round(r2, 4)}
 
-    # Evaluate
-    preds = model.predict(X_test)
-    mse = mean_squared_error(y_test, preds)
-    rmse = np.sqrt(mse)
-    r2 = r2_score(y_test, preds)
-    print(f"Model Performance: RMSE = {rmse:.2f}%, R^2 Score = {r2:.4f}")
-
-    # Export artifacts
+    # Export primary AKI JSON for inspection + multi-output Joblib bundle
     model_json_path = output_dir / "clinical_risk_model.json"
-    model.save_model(str(model_json_path))
-    print(f"Saved XGBoost model to JSON: {model_json_path}")
+    models_bundle["aki"].save_model(str(model_json_path))
+    print(f"Saved AKI XGBoost model to JSON: {model_json_path}")
 
     model_joblib_path = output_dir / "clinical_risk_model.joblib"
-    joblib.dump(model, str(model_joblib_path))
-    print(f"Saved XGBoost model to Joblib: {model_joblib_path}")
+    joblib.dump(models_bundle, str(model_joblib_path))
+    print(f"Saved Multi-Output XGBoost bundle to Joblib: {model_joblib_path}")
 
     metadata = {
-        "model_type": "XGBRegressor",
-        "version": "1.0.0",
-        "trained_date": "2026-11-16",
+        "model_type": "MultiOutputXGBRegressor",
+        "version": "2.0.0",
+        "trained_date": "2026-12-02",
         "n_samples": len(df),
         "features": FEATURE_NAMES,
-        "metrics": {
-            "rmse": round(float(rmse), 2),
-            "r2_score": round(float(r2), 4),
-        },
-        "target": "aki_risk_percentage",
-        "clinical_guidelines": ["KDIGO 2024 CKD Guidelines", "CMAJ 2013 Triple Whammy Study", "Beers Criteria 2023"],
+        "metrics": metrics_summary,
+        "targets": list(targets.values()),
+        "clinical_guidelines": [
+            "KDIGO 2024 CKD Guidelines",
+            "CMAJ 2013 Triple Whammy Study",
+            "BNF 2024 Anticoagulant/GI & QT Guidelines",
+            "AGS Beers Criteria 2023",
+        ],
     }
     metadata_path = output_dir / "feature_metadata.json"
     with open(metadata_path, "w", encoding="utf-8") as f:

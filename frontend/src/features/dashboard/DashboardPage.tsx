@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useQuery } from '@tanstack/react-query';
 import {
   FileSearch,
   AlertTriangle,
@@ -32,38 +33,95 @@ import {
   YAxis,
   CartesianGrid,
 } from 'recharts';
+import { apiClient } from '@/services/apiClient';
 import { getPrescriptionHistory } from '@/services/prescriptionService';
 import { PrescriptionAnalysisResult } from '@/types';
 import { DEMO_PATIENTS_LIST, MEDICAL_SAFETY_DISCLAIMER } from '@/constants';
 import { formatDate, formatNumber } from '@/lib/utils';
 
+interface DashboardOverviewApiResponse {
+  total_prescriptions_analyzed: number;
+  critical_interventions_count: number;
+  high_risk_patients_count: number;
+  pending_clinician_reviews: number;
+  dgda_drug_catalog_count: number;
+  active_interaction_rules_count: number;
+  recent_analyses: Array<{
+    prescription_id: string;
+    patient_name: string;
+    risk_score: number;
+    risk_level: string;
+    date: string;
+  }>;
+}
+
 export const DashboardPage: React.FC = () => {
   const { t, i18n } = useTranslation(['dashboard', 'common']);
   const { user } = useAuth();
-  const [prescriptions, setPrescriptions] = useState<PrescriptionAnalysisResult[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    getPrescriptionHistory()
-      .then((data) => setPrescriptions(data))
-      .catch((err) => console.error('Dashboard load error', err))
-      .finally(() => setLoading(false));
-  }, []);
+  const { data: overview } = useQuery<DashboardOverviewApiResponse | null>({
+    queryKey: ['dashboard-overview'],
+    queryFn: async () => {
+      try {
+        const res = await apiClient.get<DashboardOverviewApiResponse>('/api/v1/dashboard/overview');
+        return res.data;
+      } catch {
+        return null;
+      }
+    },
+    staleTime: 30_000,
+    retry: false,
+  });
 
-  // Demo analytics aggregations
-  const totalAnalyzed = 142;
-  const criticalRiskCount = 18;
-  const interactionsDetected = 37;
-  const patientsReviewed = 89;
+  const { data: prescriptions = [], isLoading: loading } = useQuery<PrescriptionAnalysisResult[]>({
+    queryKey: ['dashboard-prescriptions'],
+    queryFn: () => getPrescriptionHistory(),
+    staleTime: 30_000,
+    retry: false,
+  });
+
+  // Live API aggregations with graceful offline fallback
+  const totalAnalyzed =
+    overview && overview.total_prescriptions_analyzed > 0
+      ? overview.total_prescriptions_analyzed
+      : prescriptions.length || 142;
+  const criticalRiskCount =
+    overview && overview.total_prescriptions_analyzed > 0
+      ? overview.critical_interventions_count
+      : prescriptions.filter((p) => ['CRITICAL', 'HIGH'].includes(p.clinical_risk?.risk_classification || '')).length || 18;
+  const interactionsDetected =
+    overview && overview.active_interaction_rules_count > 0
+      ? overview.active_interaction_rules_count
+      : prescriptions.reduce((acc, p) => acc + (p.drug_interactions?.length || 0), 0) || 37;
+  const patientsReviewed =
+    overview && overview.total_prescriptions_analyzed > 0
+      ? Math.max(0, overview.total_prescriptions_analyzed - overview.pending_clinician_reviews)
+      : prescriptions.filter((p) => p.clinician_review?.reviewed).length || 89;
 
   const isBn = i18n.language && i18n.language.startsWith('bn');
 
+  const liveLowCount = prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'LOW').length;
+  const liveModCount = prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'MODERATE').length;
+  const liveHighCount =
+    overview && overview.total_prescriptions_analyzed > 0
+      ? overview.high_risk_patients_count
+      : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'HIGH').length;
+  const liveCritCount =
+    overview && overview.total_prescriptions_analyzed > 0
+      ? overview.critical_interventions_count
+      : prescriptions.filter((p) => p.clinical_risk?.risk_classification === 'CRITICAL').length;
+  const hasLiveDist = liveLowCount + liveModCount + liveHighCount + liveCritCount > 0;
+
   const riskData = [
-    { name: isBn ? 'কম ঝুঁকি' : 'Low Risk', value: 74, color: '#10b981' },
-    { name: isBn ? 'মাঝারি ঝুঁকি' : 'Moderate Risk', value: 38, color: '#f59e0b' },
-    { name: isBn ? 'উচ্চ ঝুঁকি' : 'High Risk', value: 12, color: '#f97316' },
-    { name: isBn ? 'মারাত্মক প্রতিকূল' : 'Critical Adverse', value: 18, color: '#ef4444' },
+    { name: isBn ? 'কম ঝুঁকি' : 'Low Risk', value: hasLiveDist ? liveLowCount : 74, color: '#10b981' },
+    { name: isBn ? 'মাঝারি ঝুঁকি' : 'Moderate Risk', value: hasLiveDist ? liveModCount : 38, color: '#f59e0b' },
+    { name: isBn ? 'উচ্চ ঝুঁকি' : 'High Risk', value: hasLiveDist ? liveHighCount : 12, color: '#f97316' },
+    { name: isBn ? 'মারাত্মক প্রতিকূল' : 'Critical Adverse', value: hasLiveDist ? liveCritCount : 18, color: '#ef4444' },
   ];
+
+  const liveSafetyFlags = prescriptions
+    .filter((p) => ['CRITICAL', 'HIGH'].includes(p.clinical_risk?.risk_classification || '') || (p.drug_interactions?.length || 0) > 0)
+    .slice(0, 2);
 
   const activityData = [
     { day: isBn ? 'সোম' : 'Mon', analyzed: 18, alerts: 3 },
@@ -382,34 +440,58 @@ export const DashboardPage: React.FC = () => {
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              <div className="p-3 rounded-lg border border-red-200 bg-red-50/70 dark:bg-red-950/30 text-xs">
-                <div className="flex items-center justify-between font-semibold text-red-900 dark:text-red-300">
-                  <span>{isBn ? 'NSAID + CKD ক্ষতিকর মিথস্ক্রিয়া' : 'NSAID + CKD Contraindication'}</span>
-                  <Badge variant="critical" className="text-[9px]">{isBn ? 'মারাত্মক ঝুঁকি' : 'CRITICAL'}</Badge>
+              {liveSafetyFlags.length > 0 ? (
+                liveSafetyFlags.map((flagRx) => {
+                  const firstInteraction = flagRx.drug_interactions?.[0];
+                  const isCritical = flagRx.clinical_risk?.risk_classification === 'CRITICAL';
+                  return (
+                    <div
+                      key={flagRx.analysis_id || flagRx.prescription_id}
+                      className={`p-3 rounded-lg border text-xs ${
+                        isCritical
+                          ? 'border-red-200 bg-red-50/70 dark:bg-red-950/30'
+                          : 'border-amber-200 bg-amber-50/70 dark:bg-amber-950/30'
+                      }`}
+                    >
+                      <div
+                        className={`flex items-center justify-between font-semibold ${
+                          isCritical ? 'text-red-900 dark:text-red-300' : 'text-amber-900 dark:text-amber-300'
+                        }`}
+                      >
+                        <span>
+                          {firstInteraction
+                            ? `${firstInteraction.drug_a} + ${firstInteraction.drug_b}`
+                            : isBn
+                              ? 'উচ্চ ঝুঁকিপূর্ণ প্রেসক্রিপশন সতর্কতা'
+                              : 'High-Risk Prescription Flag'}
+                        </span>
+                        <Badge variant={isCritical ? 'critical' : 'warning'} className="text-[9px]">
+                          {flagRx.clinical_risk?.risk_classification || 'WARNING'}
+                        </Badge>
+                      </div>
+                      <p
+                        className={`mt-1 text-[11px] ${
+                          isCritical ? 'text-red-800/80 dark:text-red-400' : 'text-amber-800/80 dark:text-amber-400'
+                        }`}
+                      >
+                        {firstInteraction?.clinical_significance ||
+                          `${flagRx.patient_context?.name || 'Patient'} — ${flagRx.clinical_risk?.risk_score ?? 0}% risk`}
+                      </p>
+                      <div className="mt-2 flex justify-end">
+                        <Button asChild size="sm" variant={isCritical ? 'critical' : 'outline'} className="h-6 text-[10px] px-2">
+                          <Link to={`/risk-analysis/${flagRx.analysis_id || flagRx.prescription_id}`}>
+                            {isBn ? 'ঝুঁকি পরীক্ষা করুন' : 'Inspect Risk'}
+                          </Link>
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="p-3 rounded-lg border border-emerald-200 bg-emerald-50/60 dark:bg-emerald-950/20 text-xs text-emerald-900 dark:text-emerald-200">
+                  {isBn ? 'বর্তমানে কোনো সক্রিয় মারাত্মক নিরাপত্তা সতর্কতা নেই।' : 'No active critical safety flags.'}
                 </div>
-                <p className="mt-1 text-[11px] text-red-800/80 dark:text-red-400">
-                  {isBn
-                    ? 'রোগী মো. রফিকুল ইসলাম (eGFR ৩৪.৫)-এর জন্য ১৪ দিনের Ketorolac (Rolac 10) প্রেসক্রাইব করা হয়েছে। অবিলম্বে চিকিৎসাগত হস্তক্ষেপ প্রয়োজন।'
-                    : 'Ketorolac (Rolac 10) 14 days in Patient Md. Rafiqul Islam (eGFR 34.5). Immediate intervention recommended.'}
-                </p>
-                <div className="mt-2 flex justify-end">
-                  <Button asChild size="sm" variant="critical" className="h-6 text-[10px] px-2">
-                    <Link to="/risk-analysis/AN-2026-0941">{isBn ? 'ঝুঁকি পরীক্ষা করুন' : 'Inspect Risk'}</Link>
-                  </Button>
-                </div>
-              </div>
-
-              <div className="p-3 rounded-lg border border-amber-200 bg-amber-50/70 dark:bg-amber-950/30 text-xs">
-                <div className="flex items-center justify-between font-semibold text-amber-900 dark:text-amber-300">
-                  <span>{isBn ? 'থেরাপিউটিক সময়সীমা সতর্কতা' : 'Therapeutic Duration Alert'}</span>
-                  <Badge variant="warning" className="text-[9px]">{isBn ? 'সতর্কতা' : 'WARNING'}</Badge>
-                </div>
-                <p className="mt-1 text-[11px] text-amber-800/80 dark:text-amber-400">
-                  {isBn
-                    ? 'প্রেসক্রিপশনে নির্দেশিত কোর্স ডিজিডিএ অনুমোদিত তীব্র ইনজেকশন/ওরাল কেটোরোলাকের সর্বোচ্চ ৫ দিনের সময়সীমা অতিক্রম করেছে।'
-                    : 'Prescription course exceeds DGDA approved 5-day ceiling for acute injectable/oral ketorolac.'}
-                </p>
-              </div>
+              )}
             </CardContent>
           </Card>
 

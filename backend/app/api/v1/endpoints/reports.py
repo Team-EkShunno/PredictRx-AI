@@ -1,17 +1,18 @@
 """Clinical audit and report export endpoints."""
 
 import os
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_language
+from app.api.deps import get_language, require_clinician_access
 from app.api.v1.endpoints.predict_rx import _format_analysis_result
 from app.core.constants import MEDICAL_SAFETY_DISCLAIMER
 from app.db.session import get_db
 from app.i18n.translator import t
+from app.models.user import User
 from app.repositories.prescription_repo import PrescriptionRepository
 from app.services.pdf_report_service import pdf_report_service
 
@@ -23,6 +24,7 @@ def get_clinical_report(
     prescription_id: str,
     db: Session = Depends(get_db),
     lang: str = Depends(get_language),
+    _current_user: Optional[User] = Depends(require_clinician_access),
 ) -> Dict[str, Any]:
     """Retrieve structured audit report for clinical review and printing in requested language."""
     repo = PrescriptionRepository(db)
@@ -56,6 +58,7 @@ def export_clinical_report_pdf(
     prescription_id: str,
     db: Session = Depends(get_db),
     lang: str = Depends(get_language),
+    _current_user: Optional[User] = Depends(require_clinician_access),
 ):
     """
     Generate and stream a high-resolution, print-ready PDF clinical audit report

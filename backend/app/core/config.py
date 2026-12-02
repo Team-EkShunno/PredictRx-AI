@@ -26,14 +26,17 @@ class Settings(BaseSettings):
 
     # Security & JWT
     SECRET_KEY: str = DEFAULT_DEV_SECRET_KEY
-    ENFORCE_PROD_SECRETS: bool = False
+    ENFORCE_PROD_SECRETS: bool = True
+    REQUIRE_AUTH_FOR_PHI: bool = False
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
 
-    # Rate Limiting (per IP per minute)
+    # Rate Limiting (per IP per minute) & Optional Redis Backing
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_AUTH_PER_MIN: int = 30
     RATE_LIMIT_AI_PER_MIN: int = 45
+    REDIS_URL: Optional[str] = None
+    REDIS_CACHE_TTL_SECONDS: int = 86400
 
     # CORS (no wildcard '*' with allow_credentials=True)
     BACKEND_CORS_ORIGINS: List[str] = [
@@ -93,9 +96,9 @@ class Settings(BaseSettings):
     # Vision LLM & AI Engine Configuration
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None
-    GEMINI_MODEL: str = "gemini-3.5-flash-lite"
+    GEMINI_MODEL: str = "gemini-2.5-flash"
     ANTHROPIC_API_KEY: Optional[str] = None
-    ANTHROPIC_MODEL: str = "claude-sonnet-5-5"
+    ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
 
 
 settings = Settings()

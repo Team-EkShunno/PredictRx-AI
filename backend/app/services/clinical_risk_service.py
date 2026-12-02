@@ -12,6 +12,7 @@ from app.schemas.analysis import (
     ValidatedMedicineSchema,
     DrugInteractionSchema,
 )
+from app.services.clinical_rag_service import clinical_rag_service
 
 if TYPE_CHECKING:
     from app.services.clinical_guardrail_service import GuardrailReport
@@ -48,36 +49,16 @@ class ClinicalRiskService:
         # 1. Real Machine Learning + SHAP Prediction
         risk_analysis = self.predictor.predict(patient, medications, interactions)
 
-        # 2. Evidence Citations
-        citations = [
-            EvidenceCitationSchema(
-                source="KDIGO 2024 Practice Guideline",
-                title="Clinical Practice Guideline for the Evaluation and Management of Chronic Kidney Disease",
-                year=2024,
-                url="https://kdigo.org/guidelines/ckd-evaluation-and-management/",
-            ),
-            EvidenceCitationSchema(
-                source="CMAJ 2013 Cohort Study",
-                title="Triple Whammy: ACEi/ARB + Diuretic + NSAID and acute kidney injury risk",
-                year=2013,
-                url="https://www.cmaj.ca/content/185/4/E179",
-            ),
-            EvidenceCitationSchema(
-                source="FDA / DGDA Pharmacovigilance Advisory",
-                title="Ketorolac Tromethamine - Black Box Warning on 5-Day Maximum Course",
-                year=2023,
-                url="https://www.accessdata.fda.gov/drugsatfda_docs/label/2013/019645s019lbl.pdf",
-            ),
-            EvidenceCitationSchema(
-                source="AGS Beers Criteria 2023",
-                title="American Geriatrics Society Updated Beers Criteria for Potentially Inappropriate Medication Use",
-                year=2023,
-                url="https://agsjournals.onlinelibrary.wiley.com/doi/10.1111/jgs.18372",
-            ),
-        ]
-        risk_analysis.evidence_citations = citations
+        # 2. Dynamic Hybrid Clinical RAG Evidence Citations (BM25 + Dense Char-Ngram)
+        risk_analysis.evidence_citations = clinical_rag_service.retrieve(
+            patient=patient,
+            medications=medications,
+            interactions=interactions,
+            top_k=4,
+        )
         risk_analysis.limitations = [
-            "Risk estimates generated via pre-trained XGBoost regression model with SHAP tree attribution.",
+            "Risk estimates generated via Multi-Output XGBoost regression models with SHAP tree attribution.",
+            "Citations retrieved dynamically via Hybrid Clinical RAG (BNF, KDIGO 2024, ADA 2025, DGDA).",
             "Decision support output is advisory; attending clinician must confirm all therapeutic alterations.",
         ]
 

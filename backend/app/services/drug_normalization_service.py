@@ -1,6 +1,8 @@
 """Bangladesh brand-to-generic normalization service with Fuzzy Matching (difflib)."""
 
 import difflib
+import json
+from pathlib import Path
 import re
 from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
@@ -134,7 +136,21 @@ CANONICAL_GENERICS: Dict[str, str] = {
     "acetylcysteine": "Acetylcysteine",
 }
 
-# Fallback seed of major Bangladesh brands if not found in catalog
+def _load_shared_brand_seed() -> Dict[str, str]:
+    """Load SSOT brand->generic mappings from ai_engine/app/shared_brand_seed.json."""
+    cur = Path(__file__).resolve()
+    for parent in cur.parents:
+        candidate = parent / "ai_engine" / "app" / "shared_brand_seed.json"
+        if candidate.exists():
+            try:
+                return json.loads(candidate.read_text(encoding="utf-8"))
+            except Exception as exc:
+                logger.warning(f"Failed loading shared_brand_seed.json: {exc}")
+                break
+    return {}
+
+
+# Fallback seed of major Bangladesh brands (SSOT shared with ai_engine + extended backend entries)
 BRAND_SEED: Dict[str, str] = {
     # Paracetamol
     "napa": "Paracetamol",
@@ -271,6 +287,7 @@ BRAND_SEED: Dict[str, str] = {
     "dextrose": "Dextrose",
     "ors": "Oral Rehydration Salts",
     "oral rehydration": "Oral Rehydration Salts",
+    **_load_shared_brand_seed(),
 }
 
 

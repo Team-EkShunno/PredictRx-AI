@@ -17,7 +17,7 @@ def test_analyze_graceful_degraded_fallback_preserves_current_medications(client
         "conditions": ["CKD Stage 4"],
         "current_medications": ["Rolac 10 (1+0+1)", "Bizoran 5/20 (1+0+0)"],
     }
-    files = {"prescription_file": ("unknown_handwritten_rx_999.jpg", b"arbitrary-image-bytes-xyz", "image/jpeg")}
+    files = {"prescription_file": ("unknown_handwritten_rx_999.jpg", b"\xff\xd8\xff\xe0arbitrary-image-bytes-xyz", "image/jpeg")}
     data = {"patient_context": json.dumps(patient_context)}
 
     with patch("app.api.v1.endpoints.predict_rx.analyze_prescription_image", side_effect=RuntimeError("429 RESOURCE_EXHAUSTED")):

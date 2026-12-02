@@ -6,6 +6,7 @@ syrup/spoon formats ("২ চামচ x ৩ বার", "2 tsp 3 times"), BD/TD
 and durations ("14 days" / "২ সপ্তাহ" / "1 month" / "continue").
 """
 from __future__ import annotations
+import difflib
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -156,6 +157,22 @@ def resolve_generic(med: RawMedicine) -> Optional[str]:
     key = re.sub(r"\s+\d.*$", "", med.brand_name.lower().strip())     # drop strength suffix
     key = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", key)
     return BRAND_SEED.get(key) or BRAND_SEED.get(key.split()[0] if key else "")
+
+
+def get_top_dgda_candidates(brand_name: str, limit: int = 5) -> List[Tuple[str, str, float]]:
+    """Return top-N fuzzy-matched DGDA catalog candidates (brand, generic, score) for Stage-2 grounding."""
+    cleaned = re.sub(r"\s+\d.*$", "", (brand_name or "").lower().strip())
+    cleaned = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", cleaned).strip()
+    if not cleaned:
+        return []
+    scored: List[Tuple[str, str, float]] = []
+    for seed_brand, generic in BRAND_SEED.items():
+        ratio = difflib.SequenceMatcher(None, cleaned, seed_brand).ratio()
+        if cleaned[:2] == seed_brand[:2]:
+            ratio = min(1.0, ratio + 0.08)
+        scored.append((seed_brand.title(), generic, round(ratio, 3)))
+    scored.sort(key=lambda item: item[2], reverse=True)
+    return scored[:limit]
 
 
 # ------------------------------------------------------------------ engine

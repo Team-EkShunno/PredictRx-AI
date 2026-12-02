@@ -1,5 +1,6 @@
 """PredictRx Prescription Analysis and Decision Support Endpoints."""
 
+import asyncio
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -40,12 +41,12 @@ try:
 except Exception as _e:
     AI_ENGINE_AVAILABLE = False
 
-from app.api.deps import get_optional_user
+from app.api.deps import get_optional_user, require_clinician_access
 from app.cache.smart_cache import smart_cache
 from app.core.config import settings
 from app.core.exceptions import ResourceNotFoundError
 from app.core.logging import get_logger
-from app.db.session import get_db
+from app.db.session import SessionLocal, get_db
 from app.models.analysis import PrescriptionAnalysis
 from app.models.user import User
 from app.repositories.prescription_repo import PrescriptionRepository
@@ -65,13 +66,51 @@ logger = get_logger("app.api.predict_rx")
 router = APIRouter()
 
 
+def _validate_upload_magic_bytes(file_bytes: bytes) -> None:
+    """Verify uploaded file matches JPEG, PNG, WEBP, or PDF magic bytes."""
+    is_jpeg = file_bytes.startswith(b"\xff\xd8\xff")
+    is_png = file_bytes.startswith(b"\x89PNG\r\n\x1a\n")
+    is_webp = len(file_bytes) >= 12 and file_bytes[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP"
+    is_pdf = file_bytes.startswith(b"%PDF-")
+    if not (is_jpeg or is_png or is_webp or is_pdf):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or unsupported file signature. Allowed formats: JPEG, PNG, WEBP, PDF.",
+        )
+
+
+def _run_orchestration(
+    raw_medications: List[Dict[str, Any]],
+    patient_context: PatientContextSchema,
+    file_name: Optional[str],
+    file_bytes: Optional[bytes],
+    user_id: Optional[UUID],
+    client_ip: Optional[str],
+    ai_pipeline_meta: Optional[Dict[str, Any]],
+    ai_prescription_alerts: Optional[List[Dict[str, Any]]],
+) -> PrescriptionAnalysisResult:
+    """Execute synchronous DB + CDSS orchestration in a worker thread with an isolated session."""
+    with SessionLocal() as thread_db:
+        orchestrator = AnalysisOrchestrator(thread_db)
+        return orchestrator.analyze(
+            raw_medications=raw_medications,
+            patient_context=patient_context,
+            file_name=file_name,
+            file_bytes=file_bytes,
+            user_id=user_id,
+            client_ip=client_ip,
+            ai_pipeline_meta=ai_pipeline_meta,
+            ai_prescription_alerts=ai_prescription_alerts,
+        )
+
+
 @router.post("/analyze", response_model=PrescriptionAnalysisResult, summary="Execute Complete CDSS Analysis")
 async def analyze_prescription_endpoint(
     request: Request,
     prescription_file: Optional[UploadFile] = File(None),
     file: Optional[UploadFile] = File(None),
     patient_context: Optional[str] = Form(None),
-    db: Session = Depends(get_db),
+    scenario_id: Optional[str] = Form(None),
     current_user: Optional[User] = Depends(get_optional_user),
 ) -> PrescriptionAnalysisResult:
     """
@@ -97,6 +136,7 @@ async def analyze_prescription_endpoint(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail="Uploaded prescription file exceeds the 10 MB size limit.",
             )
+        _validate_upload_magic_bytes(file_bytes)
 
     # Parse patient context from form data if provided
     if patient_context:
@@ -117,16 +157,16 @@ async def analyze_prescription_endpoint(
                 parsed_patient_context = PatientContextSchema(**body["patient_context"])
             if "medications" in body:
                 raw_meds = body["medications"]
+            if "scenario_id" in body and not scenario_id:
+                scenario_id = body["scenario_id"]
         except Exception:
             pass
 
-    # Step 0: Fast-Path Smart Offline Cache Check (< 15ms Fail-Safe)
-    if not raw_meds or file_bytes:
+    # Step 0: Strict Smart Cache Check (exact SHA-256 hash or explicit scenario_id ONLY)
+    if scenario_id or file_bytes:
         cached_scenario = smart_cache.match_scenario(
             file_bytes=file_bytes,
-            file_name=file_name,
-            patient_context=parsed_patient_context.model_dump(),
-            raw_meds=raw_meds if raw_meds else None,
+            scenario_id=scenario_id,
         )
         if cached_scenario:
             logger.info(f"Serving request from PredictRx Smart Cache [{cached_scenario.get('scenario_id')}] (sub-15ms fast path)")
@@ -135,12 +175,13 @@ async def analyze_prescription_endpoint(
     ai_pipeline_meta = None
     ai_prescription_alerts = None
 
-    # Step 1: Real Multimodal Vision LLM Extraction via ai_engine
+    # Step 1: Real Multimodal Vision LLM Extraction via ai_engine (non-blocking)
     if file_bytes and not raw_meds and AI_ENGINE_AVAILABLE:
         try:
             logger.info(f"Invoking Vision LLM OCR pipeline for image: {file_name} ({len(file_bytes)} bytes)")
-            # Execute OCR + deterministic syntax extraction
-            ai_result = analyze_prescription_image(
+            # Execute OCR + deterministic syntax extraction in worker thread
+            ai_result = await asyncio.to_thread(
+                analyze_prescription_image,
                 image=file_bytes,
                 patient_context=parsed_patient_context.model_dump(),
                 votes=1,
@@ -303,172 +344,8 @@ async def analyze_prescription_endpoint(
                     "is_prescription": False,
                 }
 
-    # Fallback to standard scenario ONLY IF:
-    # 1. No medications were extracted or provided, AND
-    # 2. EITHER no file was uploaded (e.g. testing endpoint via direct JSON/form)
-    #    OR the uploaded file is explicitly one of the named reference demo cases (golden_01, rx01, etc.)
-    fname = (file_name or "").lower()
-    is_golden_sample_name = any(k in fname for k in ["golden", "rx01", "rx02", "rx03", "case_1", "case_2", "case_3", "case1", "case2", "case3", "sample_case"])
-
-    if not raw_meds and (file_bytes is None or is_golden_sample_name):
-        fname = (file_name or "").lower()
-
-        # Check if user explicitly provided current medications in patient context
-        if parsed_patient_context.current_medications:
-            raw_meds = [
-                {
-                    "brand_name": med.split("(")[0].strip(),
-                    "dosage_syntax": "1+0+1" if "1+" not in med else med.split("(")[1].split(")")[0].strip(),
-                    "frequency": "1+0+1",
-                    "timing": "After Meal",
-                    "duration": "14 days",
-                }
-                for med in parsed_patient_context.current_medications if med.strip()
-            ]
-
-        # Check if Abdur Rahman / CKD Stage 4 Nephrology scenario
-        is_abdur_scenario = (
-            any(k in fname for k in ["abdur", "rahman", "ashikur", "987", "case_5", "case5", "golden_05"])
-            or "abdur" in (parsed_patient_context.name or "").lower()
-            or "ashikur" in (parsed_patient_context.name or "").lower()
-            or any("linagliptin" in m.lower() for m in parsed_patient_context.current_medications)
-        )
-
-        if not raw_meds and is_abdur_scenario:
-            cached_abdur = smart_cache.get_scenario("GOLDEN_05_ABDUR_RAHMAN_CKD4")
-            if cached_abdur:
-                return smart_cache.to_analysis_result(cached_abdur, file_name=file_name)
-
-        # Check if Porag / Lewy Body Dementia scenario (Only for named demo files)
-        is_dlb_scenario = any(k in fname for k in ["golden_04", "case_4", "case4"])
-
-        if not raw_meds and is_dlb_scenario:
-            cached_dlb = smart_cache.get_scenario("GOLDEN_04_PORAG_DLB")
-            if cached_dlb:
-                return smart_cache.to_analysis_result(cached_dlb, file_name=file_name)
-
-        is_triple_whammy = (
-            any("heart failure" in c.lower() or "chf" in c.lower() or "edema" in c.lower() for c in parsed_patient_context.conditions)
-            or any(k in fname for k in ["triple", "whammy", "rokeya", "lasix", "rx02", "case_2", "case2", "golden_02"])
-            or "rokeya" in (parsed_patient_context.name or "").lower()
-        )
-        is_pediatric_aspirin = (
-            (parsed_patient_context.age and parsed_patient_context.age < 12)
-            or any("reye" in c.lower() or "fever" in c.lower() for c in parsed_patient_context.conditions)
-            or any(k in fname for k in ["aspirin", "pediatric", "ayan", "reye", "ecosprin", "rx03", "case_3", "case3", "golden_03"])
-            or "ayan" in (parsed_patient_context.name or "").lower()
-        )
-        is_ketorolac_scenario = (
-            "karim" in (parsed_patient_context.name or "").lower()
-            or any(k in fname for k in ["ketorolac", "rolac", "bizoran", "rx01", "case_1", "case1", "golden_01"])
-            or any("ketorolac" in m.lower() or "rolac" in m.lower() for m in parsed_patient_context.current_medications)
-        )
-
-        if is_triple_whammy:
-            raw_meds = [
-                {
-                    "brand_name": "Angilock 50",
-                    "generic_name": "Losartan Potassium",
-                    "form": "Tablet",
-                    "strength": "50 mg",
-                    "dosage_syntax": "1+0+0",
-                    "frequency": "1+0+0",
-                    "timing": "After Meal",
-                    "duration": "30 days",
-                },
-                {
-                    "brand_name": "Lasix 40",
-                    "generic_name": "Furosemide",
-                    "form": "Tablet",
-                    "strength": "40 mg",
-                    "dosage_syntax": "1+0+0",
-                    "frequency": "1+0+0",
-                    "timing": "Morning",
-                    "duration": "30 days",
-                },
-                {
-                    "brand_name": "Rolac 10",
-                    "generic_name": "Ketorolac Tromethamine",
-                    "form": "Tablet",
-                    "strength": "10 mg",
-                    "dosage_syntax": "1+0+1",
-                    "frequency": "1+0+1",
-                    "timing": "After Meal",
-                    "duration": "7 days",
-                },
-            ]
-        elif is_pediatric_aspirin:
-            raw_meds = [
-                {
-                    "brand_name": "Ecospirin 75",
-                    "generic_name": "Aspirin",
-                    "form": "Tablet",
-                    "strength": "75 mg",
-                    "dosage_syntax": "1+0+0",
-                    "frequency": "1+0+0",
-                    "timing": "After Meal",
-                    "duration": "5 days",
-                },
-            ]
-        elif is_ketorolac_scenario:
-            raw_meds = [
-                {
-                    "brand_name": "Rolac 10mg",
-                    "generic_name": "Ketorolac Tromethamine",
-                    "form": "Tablet",
-                    "strength": "10 mg",
-                    "dosage_syntax": "1+0+1",
-                    "frequency": "1+0+1",
-                    "timing": "After Meal",
-                    "duration": "14 days",
-                },
-                {
-                    "brand_name": "Bizoran 5/20",
-                    "generic_name": "Amlodipine + Olmesartan",
-                    "form": "Tablet",
-                    "strength": "5/20 mg",
-                    "dosage_syntax": "1+0+0",
-                    "frequency": "1+0+0",
-                    "timing": "Before Meal",
-                    "duration": "Continue",
-                },
-                {
-                    "brand_name": "Sergel 20",
-                    "generic_name": "Esomeprazole",
-                    "form": "Capsule",
-                    "strength": "20 mg",
-                    "dosage_syntax": "1+0+0",
-                    "frequency": "1+0+0",
-                    "timing": "Before Meal",
-                    "duration": "14 days",
-                },
-            ]
-        else:
-            raw_meds = [
-                {
-                    "brand_name": "Napa Extend 665mg",
-                    "generic_name": "Paracetamol",
-                    "form": "Tablet",
-                    "strength": "665 mg",
-                    "dosage_syntax": "1+0+1",
-                    "frequency": "1+0+1",
-                    "timing": "After Meal",
-                    "duration": "7 days",
-                },
-                {
-                    "brand_name": "Sergel 20",
-                    "generic_name": "Esomeprazole",
-                    "form": "Capsule",
-                    "strength": "20 mg",
-                    "dosage_syntax": "1+0+0",
-                    "frequency": "1+0+0",
-                    "timing": "Before Meal",
-                    "duration": "14 days",
-                },
-            ]
-
     # Graceful Degraded Fallback: if an arbitrary image failed OCR or yielded 0 meds,
-    # NEVER discard clinician-entered current_medications — evaluate them via CDSS instead.
+    # NEVER fabricate demo medications — only evaluate clinician-entered current_medications if provided.
     if not raw_meds and parsed_patient_context.current_medications:
         parsed_meds = []
         for med in parsed_patient_context.current_medications:
@@ -506,11 +383,11 @@ async def analyze_prescription_endpoint(
                     }
                 )
 
-    orchestrator = AnalysisOrchestrator(db)
     client_ip = request.client.host if request.client else None
     user_id = current_user.id if current_user else None
 
-    result = orchestrator.analyze(
+    result = await asyncio.to_thread(
+        _run_orchestration,
         raw_medications=raw_meds,
         patient_context=parsed_patient_context,
         file_name=file_name,
@@ -540,6 +417,7 @@ def list_prescriptions_endpoint(
     db: Session = Depends(get_db),
     skip: int = 0,
     limit: int = 20,
+    _current_user: Optional[User] = Depends(require_clinician_access),
 ) -> List[PrescriptionAnalysisResult]:
     """Return historical analyzed prescriptions."""
     repo = PrescriptionRepository(db)
@@ -557,6 +435,7 @@ def list_prescriptions_endpoint(
 def get_prescription_by_id_endpoint(
     id: str,
     db: Session = Depends(get_db),
+    _current_user: Optional[User] = Depends(require_clinician_access),
 ) -> PrescriptionAnalysisResult:
     """Retrieve full analysis result by prescription ID or analysis ID."""
     repo = PrescriptionRepository(db)
@@ -590,7 +469,7 @@ def review_prescription_endpoint(
     id: str,
     review_in: ClinicianReviewSubmission,
     db: Session = Depends(get_db),
-    current_user: Optional[User] = Depends(get_optional_user),
+    current_user: Optional[User] = Depends(require_clinician_access),
 ) -> PrescriptionAnalysisResult:
     """Submit clinician review decision (APPROVED, MODIFIED, REJECTED) and notes."""
     repo = PrescriptionRepository(db)
@@ -803,12 +682,22 @@ class TTSRequest(BaseModel):
 _tts_cache: dict[str, bytes] = {}
 
 
+def _synthesize_tts_bytes(clean_text: str, lang: str) -> bytes:
+    """Run blocking gTTS synthesis in a worker thread."""
+    import io
+    from gtts import gTTS
+
+    tts = gTTS(text=clean_text, lang=lang)
+    buf = io.BytesIO()
+    tts.write_to_fp(buf)
+    return buf.getvalue()
+
+
 @router.post("/tts", summary="Generate Bengali / English Audio Voice")
-def generate_tts_endpoint(payload: TTSRequest):
+async def generate_tts_endpoint(payload: TTSRequest):
     """Generate crystal-clear spoken audio in Bengali (or English) with fast in-memory caching."""
     try:
         import hashlib
-        import io
         import re
         from fastapi.responses import Response
 
@@ -831,12 +720,8 @@ def generate_tts_endpoint(payload: TTSRequest):
                 headers={"X-TTS-Cache": "HIT", "Cache-Control": "public, max-age=86400"},
             )
 
-        # 2. Generate with gTTS
-        from gtts import gTTS
-        tts = gTTS(text=clean_text, lang=lang)
-        buf = io.BytesIO()
-        tts.write_to_fp(buf)
-        audio_bytes = buf.getvalue()
+        # 2. Generate with gTTS off the event loop
+        audio_bytes = await asyncio.to_thread(_synthesize_tts_bytes, clean_text, lang)
 
         # Cache in memory (keep last 120 audio snippets)
         if len(_tts_cache) > 120:
