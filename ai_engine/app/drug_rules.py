@@ -9,11 +9,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 
 _SHARED_SEED_PATH = Path(__file__).resolve().parent / "shared_brand_seed.json"
 BRAND_SEED: dict[str, str] = json.loads(_SHARED_SEED_PATH.read_text(encoding="utf-8"))
 
-# key = lowercase generic substring. All fields optional.
+# key = lowercase generic token. All fields optional.
 #  max_duration_days : hard duration ceiling for the course
 #  max_daily_mg      : adult max total mg/day (single-ingredient products only)
 #  elderly_max_daily_mg : cap for age >= 65
@@ -70,10 +71,39 @@ RULES = {
     "quetiapine":   dict(beers="Antipsychotic in elderly: orthostatic hypotension and cerebrovascular risk."),
 }
 
+_RULE_PATTERNS: dict[str, re.Pattern[str]] = {
+    k: re.compile(rf"\b{re.escape(k)}\b") for k in RULES
+}
+
+# Match actual potassium supplements (standalone or supplement salts) while excluding
+# pharmaceutical salt forms of other drugs (e.g. Losartan Potassium, Diclofenac Potassium,
+# Clavulanate Potassium, Potassium Clavulanate, Penicillin V Potassium).
+_POTASSIUM_SUPPLEMENT_RE = re.compile(
+    r"^(?:oral\s+)?potassium"
+    r"(?:\s+(?:chloride|citrate|gluconate|bicarbonate|acetate|phosphate|iodide|supplements?))?"
+    r"(?:\s+(?:sr|er|xr|cr))?$"
+)
+
+
+def _is_potassium_supplement(generic_lower: str) -> bool:
+    for segment in generic_lower.split("+"):
+        cleaned = re.sub(r"\([^)]*\)", "", segment)
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+        if cleaned and _POTASSIUM_SUPPLEMENT_RE.fullmatch(cleaned):
+            return True
+    return False
+
 
 def match_rule(generic: str | None):
-    """Return list of (key, rule) whose key appears in the generic string."""
+    """Return list of (key, rule) matched with word-boundary and salt-safe rules."""
     if not generic:
         return []
     g = generic.lower()
-    return [(k, r) for k, r in RULES.items() if k in g]
+    matched = []
+    for k, r in RULES.items():
+        if k == "potassium":
+            if _is_potassium_supplement(g):
+                matched.append((k, r))
+        elif _RULE_PATTERNS[k].search(g):
+            matched.append((k, r))
+    return matched

@@ -1,18 +1,23 @@
-"""Vision LLM adapters with resilient retries, backoff, and multi-provider failover."""
+"""Vision LLM adapters with resilient retries, backoff, circuit breaker, and thread-safe metadata."""
 from __future__ import annotations
 
 import base64
+from dataclasses import dataclass
 import logging
 import os
 import random
+import threading
 import time
-from typing import List, Optional, Protocol, Tuple
+from typing import Callable, List, Optional, Protocol, Tuple
 from pydantic import ValidationError
 
 from .prompts import PROMPT_VERSION, SYSTEM_PROMPT, USER_PROMPT
 from .schemas import RawPrescription
 
 logger = logging.getLogger("ai_engine.extractor")
+
+DEFAULT_TIMEOUT_SECONDS = 35.0
+MAX_BACKOFF_DELAY_SECONDS = 4.0
 
 _MED = {
     "type": "object",
@@ -59,6 +64,106 @@ TOOL = {
 }
 
 
+@dataclass(frozen=True)
+class ExtractionResult:
+    """Immutable per-call extraction result with thread-safe provider/model metadata."""
+
+    prescription: RawPrescription
+    provider: str
+    model: Optional[str]
+    latency_ms: int
+
+
+class _ThreadSafeMetaMixin:
+    """Store last_provider_used / last_model_used in thread-local storage with safe defaults."""
+
+    def _init_thread_meta(
+        self,
+        default_provider: Optional[str] = None,
+        default_model: Optional[str] = None,
+    ) -> None:
+        self._tls = threading.local()
+        self._default_provider = default_provider
+        self._default_model = default_model
+
+    @property
+    def last_provider_used(self) -> Optional[str]:
+        return getattr(self._tls, "last_provider_used", self._default_provider)
+
+    @last_provider_used.setter
+    def last_provider_used(self, value: Optional[str]) -> None:
+        self._tls.last_provider_used = value
+
+    @property
+    def last_model_used(self) -> Optional[str]:
+        return getattr(self._tls, "last_model_used", self._default_model)
+
+    @last_model_used.setter
+    def last_model_used(self, value: Optional[str]) -> None:
+        self._tls.last_model_used = value
+
+
+class ProviderCircuitBreaker:
+    """Thread-safe per-provider circuit breaker for fast failover on degraded Vision providers."""
+
+    def __init__(
+        self,
+        failure_threshold: int = 3,
+        cooldown_seconds: float = 30.0,
+        clock: Callable[[], float] = time.monotonic,
+    ):
+        self.failure_threshold = max(1, int(failure_threshold))
+        self.cooldown_seconds = float(cooldown_seconds)
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._failures: dict[str, int] = {}
+        self._opened_until: dict[str, float] = {}
+
+    def allow_request(self, provider: str) -> bool:
+        now = self._clock()
+        with self._lock:
+            opened_until = self._opened_until.get(provider, 0.0)
+            if opened_until > 0.0 and now < opened_until:
+                return False
+            return True
+
+    def record_success(self, provider: str) -> None:
+        with self._lock:
+            self._failures[provider] = 0
+            self._opened_until.pop(provider, None)
+
+    def record_failure(self, provider: str, is_auth_error: bool = False) -> None:
+        now = self._clock()
+        with self._lock:
+            if is_auth_error:
+                self._failures[provider] = max(self._failures.get(provider, 0) + 1, self.failure_threshold)
+                self._opened_until[provider] = now + self.cooldown_seconds
+                return
+            count = self._failures.get(provider, 0) + 1
+            self._failures[provider] = count
+            if count >= self.failure_threshold:
+                self._opened_until[provider] = now + self.cooldown_seconds
+
+    def get_state(self, provider: str) -> str:
+        now = self._clock()
+        with self._lock:
+            opened_until = self._opened_until.get(provider, 0.0)
+            if opened_until <= 0.0:
+                return "closed"
+            if now < opened_until:
+                return "open"
+            return "half_open"
+
+    def reset(self, provider: Optional[str] = None) -> None:
+        with self._lock:
+            if provider is None:
+                self._failures.clear()
+                self._opened_until.clear()
+            else:
+                self._failures.pop(provider, None)
+                self._opened_until.pop(provider, None)
+
+
 def _is_permanent_auth_error(exc: Exception) -> bool:
     msg = str(exc).lower()
     return any(
@@ -80,20 +185,45 @@ def _is_transient_error(exc: Exception) -> bool:
     msg = str(exc).lower()
     return any(
         tok in msg
-        for tok in ("429", "resource_exhausted", "rate limit", "503", "502", "504", "timeout", "timed out", "temporarily", "unavailable")
+        for tok in (
+            "429",
+            "resource_exhausted",
+            "rate limit",
+            "503",
+            "502",
+            "504",
+            "timeout",
+            "timed out",
+            "temporarily",
+            "unavailable",
+        )
     )
 
 
-def _backoff_sleep(attempt: int, base: float = 0.35) -> None:
-    delay = base * (2 ** attempt) + random.uniform(0.0, 0.15)
+def _backoff_sleep(attempt: int, base: float = 0.35, max_delay: float = MAX_BACKOFF_DELAY_SECONDS) -> None:
+    delay = min(max_delay, base * (2 ** attempt) + random.uniform(0.0, 0.15))
     time.sleep(delay)
+
+
+def _resolve_timeout_seconds(explicit: Optional[float], env_var: str, default: float = DEFAULT_TIMEOUT_SECONDS) -> float:
+    if explicit is not None:
+        return float(explicit)
+    raw = os.getenv(env_var)
+    if raw:
+        try:
+            val = float(raw)
+            if val > 0:
+                return val
+        except ValueError:
+            pass
+    return float(default)
 
 
 class Extractor(Protocol):
     def extract(self, image: bytes, media_type: str) -> RawPrescription: ...
 
 
-class AnthropicExtractor:
+class AnthropicExtractor(_ThreadSafeMetaMixin):
     """Forced tool-use => schema-shaped JSON for images and PDFs with exponential backoff."""
 
     def __init__(
@@ -101,27 +231,28 @@ class AnthropicExtractor:
         model: Optional[str] = None,
         api_key: Optional[str] = None,
         retries: int = 2,
-        timeout_seconds: float = 35.0,
+        timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     ):
         import anthropic
 
         key = api_key or os.getenv("ANTHROPIC_API_KEY")
         if not key:
             raise RuntimeError("ANTHROPIC_API_KEY not set")
-        self.client = anthropic.Anthropic(api_key=key, timeout=timeout_seconds)
+        self.timeout_seconds = float(timeout_seconds)
+        self.client = anthropic.Anthropic(api_key=key, timeout=self.timeout_seconds)
         self.model = model or os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
         self.retries = retries
-        self.last_model_used: Optional[str] = self.model
-        self.last_provider_used: str = "anthropic"
+        self._init_thread_meta(default_provider="anthropic", default_model=self.model)
 
-    def extract(
+    def extract_with_meta(
         self,
         image: bytes,
         media_type: str = "image/jpeg",
         temperature: float = 0.0,
         prompt_override: Optional[str] = None,
         prefer_diverse: bool = False,
-    ) -> RawPrescription:
+    ) -> ExtractionResult:
+        t0 = time.perf_counter()
         last: Optional[Exception] = None
         encoded = base64.b64encode(image).decode()
         if media_type == "application/pdf":
@@ -152,7 +283,12 @@ class AnthropicExtractor:
                 parsed = RawPrescription.model_validate(block.input)
                 self.last_model_used = self.model
                 self.last_provider_used = "anthropic"
-                return parsed
+                return ExtractionResult(
+                    prescription=parsed,
+                    provider="anthropic",
+                    model=self.model,
+                    latency_ms=int((time.perf_counter() - t0) * 1000),
+                )
             except Exception as exc:
                 last = exc
                 if _is_permanent_auth_error(exc):
@@ -165,22 +301,58 @@ class AnthropicExtractor:
                 break
         raise RuntimeError(f"Anthropic vision extraction failed after retries: {last}")
 
+    def extract(
+        self,
+        image: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
+        return self.extract_with_meta(
+            image,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        ).prescription
 
-class GeminiExtractor:
-    """Gemini Vision extractor with ordered model fallback and transient backoff."""
+
+class GeminiExtractor(_ThreadSafeMetaMixin):
+    """Gemini Vision extractor with explicit HTTP timeout, ordered model fallback, and transient backoff."""
 
     def __init__(
         self,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
         retries_per_model: int = 1,
+        timeout_seconds: Optional[float] = None,
     ):
         from google import genai
 
         key = api_key or os.getenv("GEMINI_API_KEY")
         if not key:
             raise RuntimeError("GEMINI_API_KEY not set")
-        self.client = genai.Client(api_key=key)
+        self.timeout_seconds = _resolve_timeout_seconds(
+            timeout_seconds, "GEMINI_TIMEOUT_SECONDS", DEFAULT_TIMEOUT_SECONDS
+        )
+
+        client_kwargs: dict = {"api_key": key}
+        try:
+            from google.genai import types as genai_types
+
+            if hasattr(genai_types, "HttpOptions"):
+                client_kwargs["http_options"] = genai_types.HttpOptions(
+                    timeout=int(self.timeout_seconds * 1000)
+                )
+        except Exception:
+            pass
+
+        try:
+            self.client = genai.Client(**client_kwargs)
+        except TypeError:
+            self.client = genai.Client(api_key=key)
+
         self.model = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         self.retries_per_model = retries_per_model
         self.fallback_models = [
@@ -190,19 +362,19 @@ class GeminiExtractor:
             "gemini-2.5-flash-lite",
             "gemini-2.0-flash",
         ]
-        self.last_model_used: Optional[str] = None
-        self.last_provider_used: str = "gemini"
+        self._init_thread_meta(default_provider="gemini", default_model=None)
 
-    def extract(
+    def extract_with_meta(
         self,
         image_bytes: bytes,
         media_type: str = "image/jpeg",
         temperature: float = 0.0,
         prompt_override: Optional[str] = None,
         prefer_diverse: bool = False,
-    ) -> RawPrescription:
+    ) -> ExtractionResult:
         from google.genai import types
 
+        t0 = time.perf_counter()
         part = types.Part.from_bytes(data=image_bytes, mime_type=media_type)
         last_err: Optional[Exception] = None
         seen = set()
@@ -238,7 +410,12 @@ class GeminiExtractor:
                     self.last_model_used = m
                     self.last_provider_used = "gemini"
                     logger.info("Gemini extraction succeeded with model=%s (%d meds)", m, len(parsed.medicines))
-                    return parsed
+                    return ExtractionResult(
+                        prescription=parsed,
+                        provider="gemini",
+                        model=m,
+                        latency_ms=int((time.perf_counter() - t0) * 1000),
+                    )
                 except Exception as exc:
                     last_err = exc
                     if _is_permanent_auth_error(exc):
@@ -253,52 +430,114 @@ class GeminiExtractor:
 
         raise RuntimeError(f"All Gemini fallback models failed. Last error: {last_err}")
 
+    def extract(
+        self,
+        image_bytes: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
+        return self.extract_with_meta(
+            image_bytes,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        ).prescription
 
-class ResilientExtractor:
-    """Failover wrapper across ordered Vision providers (e.g. Gemini -> Anthropic)."""
 
-    def __init__(self, providers: List[Tuple[str, Extractor]]):
+def _invoke_child_extractor(
+    provider_name: str,
+    ext: Extractor,
+    image: bytes,
+    media_type: str,
+    temperature: float,
+    prompt_override: Optional[str],
+    prefer_diverse: bool,
+) -> ExtractionResult:
+    if hasattr(ext, "extract_with_meta"):
+        try:
+            return ext.extract_with_meta(  # type: ignore[attr-defined]
+                image,
+                media_type,
+                temperature=temperature,
+                prompt_override=prompt_override,
+                prefer_diverse=prefer_diverse,
+            )
+        except TypeError:
+            return ext.extract_with_meta(image, media_type)  # type: ignore[attr-defined]
+
+    t0 = time.perf_counter()
+    try:
+        parsed = ext.extract(
+            image,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        )
+    except TypeError:
+        parsed = ext.extract(image, media_type)
+    return ExtractionResult(
+        prescription=parsed,
+        provider=getattr(ext, "last_provider_used", None) or provider_name,
+        model=getattr(ext, "last_model_used", None),
+        latency_ms=int((time.perf_counter() - t0) * 1000),
+    )
+
+
+class ResilientExtractor(_ThreadSafeMetaMixin):
+    """Failover wrapper across ordered Vision providers (e.g. Gemini -> Anthropic) with circuit breaker."""
+
+    def __init__(
+        self,
+        providers: List[Tuple[str, Extractor]],
+        circuit_breaker: Optional[ProviderCircuitBreaker] = None,
+    ):
         if not providers:
             raise RuntimeError("No Vision LLM providers configured.")
         self.providers = providers
-        self.last_provider_used: Optional[str] = None
-        self.last_model_used: Optional[str] = None
+        self.circuit_breaker = circuit_breaker or ProviderCircuitBreaker()
+        self._init_thread_meta(default_provider=None, default_model=None)
 
-    def extract(
+    def extract_with_meta(
         self,
         image: bytes,
         media_type: str = "image/jpeg",
         temperature: float = 0.0,
         prompt_override: Optional[str] = None,
         prefer_diverse: bool = False,
-    ) -> RawPrescription:
+    ) -> ExtractionResult:
         errors: List[str] = []
         providers = list(reversed(self.providers)) if (prefer_diverse and len(self.providers) > 1) else self.providers
         for provider_name, ext in providers:
+            if not self.circuit_breaker.allow_request(provider_name):
+                logger.warning("Vision provider '%s' skipped (circuit breaker open).", provider_name)
+                errors.append(f"{provider_name}: circuit breaker open")
+                continue
             try:
-                res = ext.extract(
+                res = _invoke_child_extractor(
+                    provider_name,
+                    ext,
                     image,
                     media_type,
                     temperature=temperature,
                     prompt_override=prompt_override,
                     prefer_diverse=prefer_diverse,
                 )
-                self.last_provider_used = getattr(ext, "last_provider_used", provider_name)
-                self.last_model_used = getattr(ext, "last_model_used", None)
+                self.circuit_breaker.record_success(provider_name)
+                self.last_provider_used = res.provider
+                self.last_model_used = res.model
                 return res
             except Exception as exc:
+                self.circuit_breaker.record_failure(
+                    provider_name,
+                    is_auth_error=_is_permanent_auth_error(exc),
+                )
                 logger.warning("Vision provider '%s' failed (%s); checking next provider.", provider_name, type(exc).__name__)
                 errors.append(f"{provider_name}: {exc}")
         raise RuntimeError(" | ".join(errors))
-
-
-class MockExtractor:
-    """Offline testing / demo fallback: returns a fixed RawPrescription."""
-
-    def __init__(self, fixture: RawPrescription):
-        self.fixture = fixture
-        self.last_provider_used = "mock"
-        self.last_model_used = "mock-fixture"
 
     def extract(
         self,
@@ -308,7 +547,56 @@ class MockExtractor:
         prompt_override: Optional[str] = None,
         prefer_diverse: bool = False,
     ) -> RawPrescription:
-        return self.fixture.model_copy(deep=True)
+        return self.extract_with_meta(
+            image,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        ).prescription
+
+
+class MockExtractor(_ThreadSafeMetaMixin):
+    """Offline testing / demo fallback: returns a fixed RawPrescription."""
+
+    def __init__(self, fixture: RawPrescription):
+        self.fixture = fixture
+        self._init_thread_meta(default_provider="mock", default_model="mock-fixture")
+
+    def extract_with_meta(
+        self,
+        image: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> ExtractionResult:
+        t0 = time.perf_counter()
+        parsed = self.fixture.model_copy(deep=True)
+        self.last_provider_used = "mock"
+        self.last_model_used = "mock-fixture"
+        return ExtractionResult(
+            prescription=parsed,
+            provider="mock",
+            model="mock-fixture",
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+        )
+
+    def extract(
+        self,
+        image: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
+        return self.extract_with_meta(
+            image,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        ).prescription
 
 
 def get_extractor(provider: Optional[str] = None) -> Extractor:

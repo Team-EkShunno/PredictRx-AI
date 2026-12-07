@@ -4,10 +4,13 @@
 
 # --- Environment & Sensitive Secret Files ---
 .env
+**/.env
 .env.*
+**/.env.*
 *.env
 !*.env.example
 !.env.example
+!**/.env.example
 secrets/
 *.pem
 *.key
@@ -64,6 +67,7 @@ frontend/build/
 # --- Databases & Local Storage ---
 *.sqlite
 *.sqlite3
+*.sqlite*
 *.db
 *.db-journal
 *.db-wal
@@ -71,6 +75,8 @@ frontend/build/
 *.log
 database/*.sqlite*
 database/*.db*
+backend/uploads/*
+!backend/uploads/.gitkeep
 
 # --- Operating System Files ---
 .DS_Store

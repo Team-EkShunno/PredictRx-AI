@@ -1,0 +1,41 @@
+# PredictRx-AI Gitleaks Secret Scanning Configuration
+# Run locally or in CI: gitleaks detect --source . --config .gitleaks.toml --verbose
+#
+# To safely untrack local secret/database files without deleting them from disk:
+#   git rm --cached backend/.env
+#   git rm --cached backend/predictrx.db backend/predictrx.db-wal backend/predictrx.db-shm
+
+title = "PredictRx-AI Secret Scan Config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow placeholder example env templates and deterministic test fixtures"
+paths = [
+    '''\.env\.example$''',
+    '''ai_engine/tests/.*''',
+    '''backend/tests/.*''',
+    '''frontend/src/test/.*''',
+]
+regexes = [
+    '''(?i)(your[-_]?api[-_]?key|placeholder|changeme|example[-_]?secret)''',
+]
+
+[[rules]]
+id = "predictrx-google-gemini-key"
+description = "Google / Gemini API key"
+regex = '''AIza[0-9A-Za-z\-_]{35}'''
+tags = ["key", "gemini", "google"]
+
+[[rules]]
+id = "predictrx-anthropic-key"
+description = "Anthropic API key"
+regex = '''sk-ant-[A-Za-z0-9\-_]{20,}'''
+tags = ["key", "anthropic"]
+
+[[rules]]
+id = "predictrx-private-key-block"
+description = "PEM private key material"
+regex = '''-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'''
+tags = ["key", "pem"]
