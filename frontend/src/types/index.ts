@@ -33,6 +33,7 @@ export interface ValidatedMedicine {
   issues: Issue[];
   confidence: number;
   needs_review: boolean;
+  bbox?: [number, number, number, number] | null; // [ymin, xmin, ymax, xmax] normalized 0-1000
 }
 
 export interface PrescriptionAlert {

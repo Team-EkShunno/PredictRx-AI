@@ -1,7 +1,7 @@
 """Data contracts for Layer 1 (Vision + Syntax Validator)."""
 from __future__ import annotations
-from typing import List, Literal, Optional
-from pydantic import BaseModel, Field
+from typing import Any, List, Literal, Optional
+from pydantic import BaseModel, Field, field_validator
 
 
 # ---------- What the Vision LLM returns (raw, as-written on paper) ----------
@@ -14,8 +14,26 @@ class RawMedicine(BaseModel):
     timing_raw: Optional[str] = Field(None, description="As written: 'after meal', 'খাবার আগে', 'ac', 'pc', 'HS'")
     duration_raw: Optional[str] = Field(None, description="As written: '14 days', '২ সপ্তাহ', '1 month', 'continue'")
     instructions_raw: Optional[str] = Field(None, description="Any other instruction text for this drug")
+    bbox: Optional[List[int]] = Field(
+        None,
+        description="Normalized [ymin, xmin, ymax, xmax] bounding box (0-1000 integer scale) enclosing this medicine line",
+    )
     confidence: float = Field(0.8, ge=0, le=1, description="Your confidence the line was read correctly")
     agreement: float = Field(1.0, ge=0, le=1, description="(internal) multi-pass voting agreement")
+
+    @field_validator("bbox", mode="before")
+    @classmethod
+    def _sanitize_bbox(cls, v: Any) -> Optional[List[int]]:
+        if v is None or not isinstance(v, (list, tuple)) or len(v) != 4:
+            return None
+        try:
+            coords = [max(0, min(1000, int(round(float(x))))) for x in v]
+        except (TypeError, ValueError):
+            return None
+        ymin, xmin, ymax, xmax = coords
+        if ymin >= ymax or xmin >= xmax:
+            return None
+        return [ymin, xmin, ymax, xmax]
 
 
 class RawPrescription(BaseModel):
@@ -62,3 +80,4 @@ class ValidatedMedicine(BaseModel):
     issues: List[Issue] = Field(default_factory=list)
     confidence: float = 0.8
     needs_review: bool = False
+    bbox: Optional[List[int]] = None

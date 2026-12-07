@@ -16,7 +16,7 @@ EXTRACTION RULES:
 2. Bangladeshi dose pattern is morning+noon+night, e.g. '1+0+1', '১-০-১', '½+0+½', '1+1+1+1'.
    Copy it exactly in `dosage_raw`. Latin abbreviations (OD, BD, TDS, QDS, HS, SOS, PRN, STAT)
    and syrup spoon patterns ('২ চামচ x ৩ বার', '2 tsp 3 times') are also copied exactly.
-3. Timing words: 'খাবার আগে/পরে', 'খালি পেটে', 'রাতে শোয়ার আগে', 'ac/pc', 'before/after meal'
+3. Timing words: 'খাবার আগে/পরে', 'খালি পেটে', 'রাতে শোয়ার আগে', 'ac/pc', 'before/after meal'
    go in `timing_raw`.
 4. Duration goes in `duration_raw` exactly as written ('14 days', '২ সপ্তাহ', '1 month', 'চলবে', 'continue').
    A number written near a drug line that is a duration (e.g. 'x7', 'x 14d') belongs here, not in strength.
@@ -32,12 +32,16 @@ EXTRACTION RULES:
    and `diagnosis_or_cc`.
 9. One entry per medicine line, in the order written. Include injections, syrups, drops, inhalers, creams.
 10. `confidence`: 0.95+ clear print, 0.8 readable handwriting, <0.6 guessing. `legibility`: whole-image quality 0-1.
-    If the image is NOT a medical prescription, set `is_prescription=false` and `medicines=[]`."""
+    If the image is NOT a medical prescription, set `is_prescription=false` and `medicines=[]`.
+11. `bbox`: For each medicine line, return its normalized bounding box as `[ymin, xmin, ymax, xmax]`
+    on a 0-1000 integer scale tightly enclosing that medicine line (brand, strength, dosage, duration).
+    Return null if the exact location cannot be determined."""
 
 USER_PROMPT = (
-    "Extract every medicine line, patient demographics (name, age, gender, weight), "
-    "vital signs (systolic_bp, diastolic_bp), on-paper lab values (creatinine_mg_dl, egfr, hba1c), "
-    "documented allergies, and diagnosis/chief complaints (diagnosis_or_cc) from this prescription."
+    "Extract every medicine line (including its normalized [ymin, xmin, ymax, xmax] bounding box on a 0-1000 scale), "
+    "patient demographics (name, age, gender, weight), vital signs (systolic_bp, diastolic_bp), "
+    "on-paper lab values (creatinine_mg_dl, egfr, hba1c), documented allergies, "
+    "and diagnosis/chief complaints (diagnosis_or_cc) from this prescription."
 )
 
 

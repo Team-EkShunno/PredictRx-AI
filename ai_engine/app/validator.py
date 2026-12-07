@@ -387,8 +387,9 @@ def validate_medicine(med: RawMedicine, age: Optional[float] = None, gender: Opt
         brand_name=med.brand_name, generic_name=generic, form=med.form, strength=med.strength,
         dosage_syntax=dose.normalized, frequency_per_day=dose.per_day, timing=timing,
         duration_days=days, syntax_valid=syntax_valid, syntax_note=note, issues=issues,
-        confidence=round(med.confidence * (0.5 + 0.5 * med.agreement), 3), needs_review=needs_review)
-
+        confidence=round(med.confidence * (0.5 + 0.5 * med.agreement), 3), needs_review=needs_review,
+        bbox=med.bbox,
+    )
 
 def validate_prescription(raw: RawPrescription, patient_context: Optional[dict] = None) -> dict:
     """Patient context (from DB/form) wins over values read from the paper."""

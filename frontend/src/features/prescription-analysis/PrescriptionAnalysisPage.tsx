@@ -42,6 +42,7 @@ import { ClinicianReviewModal } from '@/components/clinical/ClinicianReviewModal
 import { DemoScenarioSwitcher } from '@/components/clinical/DemoScenarioSwitcher';
 import { PrescriptionScanningModal } from '@/components/clinical/PrescriptionScanningModal';
 import { PrescriptionCameraModal } from '@/components/clinical/PrescriptionCameraModal';
+import { PrescriptionProvenanceViewer } from '@/components/clinical/PrescriptionProvenanceViewer';
 import { analyzePrescription, fetchScenarioAnalysis, recheckMedicationsSafety } from '@/services/prescriptionService';
 import { downloadReportPdf } from '@/services/reportService';
 import { PatientContext, PrescriptionAnalysisResult } from '@/types';
@@ -111,6 +112,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   const [editingMeds, setEditingMeds] = useState<PrescriptionAnalysisResult['extracted_prescription']>([]);
   const [isRechecking, setIsRechecking] = useState(false);
   const [activeTab, setActiveTab] = useState('clinical');
+  const [selectedMedIndex, setSelectedMedIndex] = useState<number | null>(null);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
   const [showReferenceCases, setShowReferenceCases] = useState<boolean>(() => {
@@ -143,7 +145,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
             });
             toast.success(
               isBn
-                ? '📋 ক্লিপবোর্ড থেকে প্রেসক্রিপশন ইমেজ যুক্ত করা হয়েছে!'
+                ? '📋 ক্লিপবোর্ড থেকে প্রেসক্রিপশন ইমেজ যুক্ত করা হয়েছে!'
                 : '📋 Prescription image pasted from clipboard!'
             );
             processSelectedFile(pastedFile);
@@ -180,7 +182,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
             found = true;
             toast.success(
               isBn
-                ? '📋 ক্লিপবোর্ড থেকে প্রেসক্রিপশন ইমেজ লোড হয়েছে!'
+                ? '📋 ক্লিপবোর্ড থেকে প্রেসক্রিপশন ইমেজ লোড হয়েছে!'
                 : '📋 Prescription image loaded from clipboard!'
             );
             processSelectedFile(pastedFile);
@@ -193,7 +195,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       if (!found) {
         toast.info(
           isBn
-            ? 'ক্লিপবোর্ডে কোনো ইমেজ পাওয়া যায়নি। যেকোনো ছবি কপি করে সরাসরি Ctrl + V চাপুন।'
+            ? 'ক্লিপবোর্ডে কোনো ইমেজ পাওয়া যায়নি। যেকোনো ছবি কপি করে সরাসরি Ctrl + V চাপুন।'
             : 'No image found in clipboard. Copy an image and press Ctrl + V.'
         );
       }
@@ -242,6 +244,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
   const handleSelectScenario = async (scenario: GoldenDemoScenario, instantRun: boolean = false) => {
     setActiveScenarioId(scenario.scenario_id);
+    setSelectedMedIndex(null);
 
     // 1. Populate form fields
     const ctx = scenario.patient_context;
@@ -281,7 +284,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     } else {
       toast.success(
         isBn
-          ? `${scenario.title}-এর প্রোফাইল লোড হয়েছে। মূল্যায়ন করতে নিচের বাটনে ক্লিক করুন।`
+          ? `${scenario.title}-এর প্রোফাইল লোড হয়েছে। মূল্যায়ন করতে নিচের বাটনে ক্লিক করুন।`
           : `Autofilled profile for ${scenario.title}. Click "Run Safety Evaluation" to process.`
       );
     }
@@ -315,10 +318,11 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     }
     setFilePreview(null);
     setActiveScenarioId(null);
+    setSelectedMedIndex(null);
     setCachedOcrMeds(null);
     setScannedFileKey(null);
     setAnalysisResult(null);
-    toast.info(isBn ? 'ফর্ম সফলভাবে খালি করা হয়েছে।' : 'Form reset successfully.');
+    toast.info(isBn ? 'ফর্ম সফলভাবে খালি করা হয়েছে।' : 'Form reset successfully.');
   };
 
   const handleSelectExistingPatient = (e: React.ChangeEvent<HTMLSelectElement>) => {
@@ -338,7 +342,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     setValue('allergies_text', patient.allergies?.join(', ') || '');
     toast.success(
       isBn
-        ? `রোগী ${patient.name}-এর প্রোফাইল লোড করা হয়েছে`
+        ? `রোগী ${patient.name}-এর প্রোফাইল লোড করা হয়েছে`
         : `Loaded clinical profile for ${patient.name}`
     );
   };
@@ -360,6 +364,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       return;
     }
 
+    setSelectedMedIndex(null);
     setFile(selectedFile);
     if (selectedFile.type.startsWith('image/')) {
       const url = URL.createObjectURL(selectedFile);
@@ -391,7 +396,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       const pName = (result.detected_patient as any)?.name || result.patient_context?.name;
       const isBogusName =
         !pName ||
-        ['demo patient', 'unnamed patient', 'porag', 'none', 'null', 'unknown', 'redacted'].includes(
+        ['demo patient', 'unnamed patient', 'none', 'null', 'unknown', 'redacted'].includes(
           String(pName).trim().toLowerCase()
         ) ||
         String(pName).includes('অপ্রকাশিত');
@@ -462,7 +467,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
       toast.success(
         isBn
-          ? '✨ AI প্রেসক্রিপশন স্ক্যান করে রোগীর নাম, বয়স, রক্তচাপ ও ওষুধের তালিকা সফলভাবে ফর্মে যুক্ত করেছে!'
+          ? '✨ AI প্রেসক্রিপশন স্ক্যান করে রোগীর নাম, বয়স, রক্তচাপ ও ওষুধের তালিকা সফলভাবে ফর্মে যুক্ত করেছে!'
           : '✨ AI Vision successfully extracted prescription details directly into the form!'
       );
     } catch (err) {
@@ -507,7 +512,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       setIsEditingMeds(false);
       toast.success(
         isBn
-          ? 'সংশোধিত ওষুধের তালিকা অনুযায়ী লেয়ার-২ সেফটি চেক সম্পন্ন হয়েছে।'
+          ? 'সংশোধিত ওষুধের তালিকা অনুযায়ী লেয়ার-২ সেফটি চেক সম্পন্ন হয়েছে।'
           : 'Layer-2 CDSS safety check re-evaluated with edited medications.'
       );
     } catch (err: unknown) {
@@ -520,6 +525,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
   const removeFile = () => {
     setFile(null);
+    setSelectedMedIndex(null);
     setCachedOcrMeds(null);
     setScannedFileKey(null);
     setIsEditingMeds(false);
@@ -693,12 +699,12 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                     </div>
                     <p className="text-xs font-semibold text-foreground">
                       {isBn
-                        ? 'প্রেসক্রিপশন ফাইল নির্বাচন করুন বা ড্র্যাগ করে ছাড়ুন'
+                        ? 'প্রেসক্রিপশন ফাইল নির্বাচন করুন বা ড্র্যাগ করে ছাড়ুন'
                         : t('upload.dropPrompt', 'Click to select or drag & drop prescription')}
                     </p>
                     <p className="text-[11px] text-muted-foreground mt-1">
                       {isBn
-                        ? 'ফাইল আপলোড, ক্যামেরা ছবি অথবা যেকোনো ইমেজ কপি করে Ctrl + V দিয়ে সরাসরি পেস্ট করুন'
+                        ? 'ফাইল আপলোড, ক্যামেরা ছবি অথবা যেকোনো ইমেজ কপি করে Ctrl + V দিয়ে সরাসরি পেস্ট করুন'
                         : 'Browse file, capture with camera, or copy any image & paste with Ctrl + V'}
                     </p>
                     <input
@@ -798,7 +804,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                           className="h-6 text-[11px] text-emerald-700 dark:text-emerald-300 hover:underline p-0 font-medium"
                         >
                           <Eye className="h-3.5 w-3.5 mr-1" />
-                          {isBn ? 'ডায়ালগ দেখুন' : 'View Dialog'}
+                          {isBn ? 'ডায়ালগ দেখুন' : 'View Dialog'}
                         </Button>
                       )}
                     </div>
@@ -1059,7 +1065,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                   </AlertTitle>
                   <AlertDescription className="text-xs mt-1.5 leading-relaxed">
                     {alert.code === 'AI_API_KEY_INVALID' && isBn
-                      ? 'আপনার দেওয়া Google Gemini API Key কার্যকর হচ্ছে না বা মেয়াদোত্তীর্ণ (401 Unauthorized)। অনুগ্রহ করে .env ফাইলে একটি সচল এপিআই কী যুক্ত করে ব্যাকএন্ড রিস্টার্ট করুন। ডেমো স্যাম্পল টেস্ট করতে ওপরের "নমুনা কেস দেখুন" বাটনে ক্লিক করুন।'
+                      ? 'আপনার দেওয়া Google Gemini API Key কার্যকর হচ্ছে না বা মেয়াদোত্তীর্ণ (401 Unauthorized)। অনুগ্রহ করে .env ফাইলে একটি সচল এপিআই কী যুক্ত করে ব্যাকএন্ড রিস্টার্ট করুন। ডেমো স্যাম্পল টেস্ট করতে ওপরের "নমুনা কেস দেখুন" বাটনে ক্লিক করুন।'
                       : alert.message}
                   </AlertDescription>
                 </Alert>
@@ -1079,12 +1085,12 @@ export const PrescriptionAnalysisPage: React.FC = () => {
               <AlertDescription className="text-xs text-red-800 dark:text-red-300 mt-1">
                 {isBn
                   ? (analysisResult.prescription_id?.includes('TRIPLE') || (analysisResult as any).alerts?.some((a: any) => a.code?.includes('TRIPLE'))
-                      ? 'জরুরি সতর্কতা: প্রেসক্রিপশনে উচ্চ রক্তচাপের ওষুধ (Ramipril), পানির ওষুধ (Lasix) এবং ব্যথার ওষুধ (Diclofenac) একত্রে রয়েছে। চিকিৎসাবিজ্ঞানে একে "ট্রিপল হোয়ামি" বলা হয়—যা আকস্মিকভাবে কিডনি অকেজো করে দেয়। ব্যথার ওষুধটি বাদ দিয়ে নিরাপদ বিকল্প ব্যবহার আবশ্যক।'
+                      ? 'জরুরি সতর্কতা: প্রেসক্রিপশনে উচ্চ রক্তচাপের ওষুধ (Ramipril), পানির ওষুধ (Lasix) এবং ব্যথার ওষুধ (Diclofenac) একত্রে রয়েছে। চিকিৎসাবিজ্ঞানে একে "ট্রিপল হোয়ামি" বলা হয়—যা আকস্মিকভাবে কিডনি অকেজো করে দেয়। ব্যথার ওষুধটি বাদ দিয়ে নিরাপদ বিকল্প ব্যবহার আবশ্যক।'
                       : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('aspirin') || m.brand_name.toLowerCase().includes('ecospirin'))
-                      ? 'গুরুতর সতর্কতা: ভাইরাল জ্বরে আক্রান্ত শিশুর ক্ষেত্রে অ্যাসপিরিন সেবনে প্রাণঘাতী রে সিন্ড্রোমের মারাত্মক ঝুঁকি রয়েছে। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
+                      ? 'গুরুতর সতর্কতা: ভাইরাল জ্বরে আক্রান্ত শিশুর ক্ষেত্রে অ্যাসপিরিন সেবনে প্রাণঘাতী রে সিন্ড্রোমের মারাত্মক ঝুঁকি রয়েছে। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
                       : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('rolac') || m.brand_name.toLowerCase().includes('ketorolac') || m.generic_name?.toLowerCase().includes('ketorolac'))
-                      ? 'কিটোরোলাক (Rolac 10) ১৪ দিনের মেয়াদ সর্বোচ্চ সুরক্ষা সীমা অতিক্রম করেছে এবং রোগীর সিকেডি স্টেজ ৩ (eGFR 34.5)-এর ক্ষেত্রে সম্পূর্ণ নিষিদ্ধ। একই সাথে ওলমেসারটান সেবনে তীব্র কিডনি ক্ষতির (AKI) ঝুঁকি বাড়িয়ে দেয়। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
-                      : (analysisResult.clinical_risk?.calibrated_probability_note || 'প্রেসক্রিপশনে ঝুঁকিপূর্ণ ওষুধের সংমিশ্রণ পাওয়া গেছে। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা প্রয়োজন।'))
+                      ? 'কিটোরোলাক (Rolac 10) ১৪ দিনের মেয়াদ সর্বোচ্চ সুরক্ষা সীমা অতিক্রম করেছে এবং রোগীর সিকেডি স্টেজ ৩ (eGFR 34.5)-এর ক্ষেত্রে সম্পূর্ণ নিষিদ্ধ। একই সাথে ওলমেসারটান সেবনে তীব্র কিডনি ক্ষতির (AKI) ঝুঁকি বাড়িয়ে দেয়। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
+                      : (analysisResult.clinical_risk?.calibrated_probability_note || 'প্রেসক্রিপশনে ঝুঁকিপূর্ণ ওষুধের সংমিশ্রণ পাওয়া গেছে। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা প্রয়োজন।'))
                   : (analysisResult.prescription_id?.includes('TRIPLE')
                       ? 'Triple Whammy detected: Concomitant ACEi/ARB + Diuretic + NSAID creates high risk of acute kidney injury.'
                       : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('aspirin') || m.brand_name.toLowerCase().includes('ecospirin'))
@@ -1104,7 +1110,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
               </Badge>
               <span className="text-xs text-muted-foreground">
                 {isBn ? 'মূল্যায়িত:' : 'Evaluated:'} {new Date(analysisResult.timestamp).toLocaleTimeString()}{' '}
-                • {isBn ? 'ইঞ্জিন:' : 'Engine:'}{' '}
+                - {isBn ? 'ইঞ্জিন:' : 'Engine:'}{' '}
                 {isBn && analysisResult.meta.ocr_engine.includes('PredictRx Smart Offline Cache')
                   ? 'প্রেডিক্ট-আরএক্স স্মার্ট অফলাইন ক্যাশ (ফেল-সেফ)'
                   : analysisResult.meta.ocr_engine}
@@ -1118,7 +1124,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                 onClick={async () => {
                   try {
                     await downloadReportPdf(analysisResult.prescription_id, isBn ? 'bn' : 'en');
-                    toast.success(isBn ? 'বাইলিঙ্গুয়াল PDF রিপোর্ট ডাউনলোড হয়েছে।' : 'Bilingual PDF report downloaded.');
+                    toast.success(isBn ? 'বাইলিঙ্গুয়াল PDF রিপোর্ট ডাউনলোড হয়েছে।' : 'Bilingual PDF report downloaded.');
                   } catch {
                     window.print();
                   }
@@ -1164,7 +1170,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
                 <div>
                   <div className="font-bold text-emerald-950 dark:text-emerald-200 flex flex-wrap items-center gap-2">
-                    <span>{isBn ? 'চিকিৎসক অডিট ও চূড়ান্ত অনুমোদন সম্পন্ন' : 'HITL Clinician Sign-Off Recorded'}</span>
+                    <span>{isBn ? 'চিকিৎসক অডিট ও চূড়ান্ত অনুমোদন সম্পন্ন' : 'HITL Clinician Sign-Off Recorded'}</span>
                     <Badge variant={analysisResult.clinician_review.decision === 'REJECTED' ? 'critical' : 'success'} className="text-[10px]">
                       {analysisResult.clinician_review.decision || 'APPROVED'}
                     </Badge>
@@ -1194,6 +1200,18 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
             {/* TAB 1: Clinical Findings & Normalization */}
             <TabsContent value="clinical" className="space-y-6 mt-4">
+              {/* Interactive Bounding-Box Visual Provenance (Click-to-Verify) */}
+              {filePreview && analysisResult.extracted_prescription.length > 0 && (
+                <div id="provenance-viewer">
+                  <PrescriptionProvenanceViewer
+                    imageUrl={filePreview}
+                    medicines={analysisResult.extracted_prescription}
+                    selectedIndex={selectedMedIndex}
+                    onSelectMedicine={setSelectedMedIndex}
+                  />
+                </div>
+              )}
+
               {/* Extracted Medicines Table */}
               <Card className="border-border">
                 <CardHeader className="pb-3">
@@ -1232,7 +1250,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                             >
                               {isRechecking
                                 ? (isBn ? 'যাচাই চলছে...' : 'Re-checking...')
-                                : (isBn ? 'সেফটি চেক পুনরায় চালান' : 'Re-run Safety Check')}
+                                : (isBn ? 'সেফটি চেক পুনরায় চালান' : 'Re-run Safety Check')}
                             </Button>
                           </>
                         ) : (
@@ -1269,18 +1287,35 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                           <tr>
                             <td colSpan={6} className="py-8 px-4 text-center text-muted-foreground">
                               <p className="text-sm font-medium">
-                                {isBn ? 'কোনো ওষুধ শনাক্ত করা যায়নি' : 'No medications detected or extracted'}
+                                {isBn ? 'কোনো ওষুধ শনাক্ত করা যায়নি' : 'No medications detected or extracted'}
                               </p>
                               <p className="text-xs text-muted-foreground mt-1">
                                 {isBn
-                                  ? 'প্রেসক্রিপশন এআই এক্সট্রাকশন সম্পন্ন করা সম্ভব হয়নি। অনুগ্রহ করে এআই এপিআই কী (.env) অথবা ছবির স্বচ্ছতা পরীক্ষা করুন।'
+                                  ? 'প্রেসক্রিপশন এআই এক্সট্রাকশন সম্পন্ন করা সম্ভব হয়নি। অনুগ্রহ করে এআই এপিআই কী (.env) অথবা ছবির স্বচ্ছতা পরীক্ষা করুন।'
                                   : 'Could not extract medications from image. Please verify your Gemini API key in .env or upload a clearer image.'}
                               </p>
                             </td>
                           </tr>
                         ) : (
                           (isEditingMeds ? editingMeds : analysisResult.extracted_prescription).map((med, idx) => (
-                          <tr key={idx} className={med.issues.some((i) => i.severity === 'CRITICAL') ? 'bg-red-50/30 dark:bg-red-950/20' : ''}>
+                          <tr
+                            key={idx}
+                            onClick={() => {
+                              if (!isEditingMeds && med.bbox) {
+                                setSelectedMedIndex(selectedMedIndex === idx ? null : idx);
+                                document.getElementById('provenance-viewer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                              }
+                            }}
+                            className={`${
+                              med.issues.some((i) => i.severity === 'CRITICAL')
+                                ? 'bg-red-50/30 dark:bg-red-950/20'
+                                : ''
+                            } ${
+                              selectedMedIndex === idx
+                                ? 'ring-2 ring-inset ring-teal-500 bg-teal-50/40 dark:bg-teal-950/30'
+                                : ''
+                            } ${!isEditingMeds && med.bbox ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40' : ''}`}
+                          >
                             <td className="py-3 px-4 font-semibold text-foreground">
                               {isEditingMeds ? (
                                 <input
@@ -1298,7 +1333,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                                 med.brand_name
                               )}
                               <span className="block text-[10px] text-muted-foreground">
-                                {isBn ? 'ধরন:' : 'Form:'} {translateFormText(med.form || undefined, isBn)} • {isBn ? 'মাত্রা:' : 'Strength:'} {med.strength || (isBn ? 'প্রযোজ্য নয়' : 'N/A')}
+                                {isBn ? 'ধরন:' : 'Form:'} {translateFormText(med.form || undefined, isBn)} • {isBn ? 'মাত্রা:' : 'Strength:'} {med.strength || (isBn ? 'প্রযোজ্য নয়' : 'N/A')}
                               </span>
                             </td>
                             <td className="py-3 px-4 font-medium text-teal-800 dark:text-teal-300">
@@ -1495,14 +1530,14 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                             </div>
                             <Badge variant={interaction.severity === 'CRITICAL' ? 'critical' : 'warning'}>
                               {isBn
-                                ? (interaction.severity === 'CRITICAL' ? 'গুরুতর প্রতিক্রিয়া (CRITICAL)' : 'সতর্কতামূলক (WARNING)')
+                                ? (interaction.severity === 'CRITICAL' ? 'গুরুতর প্রতিক্রিয়া (CRITICAL)' : 'সতর্কতামূলক (WARNING)')
                                 : `${interaction.severity} SEVERITY`}
                             </Badge>
                           </div>
 
                           <div className="text-xs space-y-1.5">
                             <p className="text-muted-foreground">
-                              <strong className="text-foreground">{isBn ? 'প্রক্রিয়া / মেকানিজম: ' : 'Mechanism: '}</strong>
+                              <strong className="text-foreground">{isBn ? 'প্রক্রিয়া / মেকানিজম: ' : 'Mechanism: '}</strong>
                               {bnInter?.mechanism || interaction.mechanism}
                             </p>
                             <p className="text-muted-foreground">
@@ -1600,7 +1635,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
           setIsScanningFile(false);
           setIsAnalyzing(false);
           setIsScanningModalDismissed(true);
-          toast.info(isBn ? 'প্রেসক্রিপশন বিশ্লেষণ বাতিল করা হয়েছে' : 'Prescription analysis cancelled');
+          toast.info(isBn ? 'প্রেসক্রিপশন বিশ্লেষণ বাতিল করা হয়েছে' : 'Prescription analysis cancelled');
         }}
         onBackground={() => {
           setIsScanningModalDismissed(true);

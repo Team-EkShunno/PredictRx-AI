@@ -25,6 +25,21 @@ class ValidatedMedicineSchema(BaseModel):
     confidence: float = 0.95
     needs_review: bool = False
 
+class ValidatedMedicineSchema(BaseModel):
+    brand_name: str
+    generic_name: Optional[str] = None
+    form: Optional[str] = None
+    strength: Optional[str] = None
+    dosage_syntax: Optional[str] = None  # e.g., "1+0+1"
+    frequency_per_day: Optional[float] = None
+    timing: Optional[str] = None
+    duration_days: Optional[int] = None
+    syntax_valid: bool = True
+    syntax_note: str = ""
+    issues: List[IssueSchema] = Field(default_factory=list)
+    confidence: float = 0.95
+    needs_review: bool = False
+    bbox: Optional[List[int]] = None  # [ymin, xmin, ymax, xmax] normalized 0-1000
 
 class PrescriptionAlertSchema(BaseModel):
     code: str

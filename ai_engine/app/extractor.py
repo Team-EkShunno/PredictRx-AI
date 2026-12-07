@@ -27,6 +27,7 @@ _MED = {
         "timing_raw": {"type": ["string", "null"]},
         "duration_raw": {"type": ["string", "null"]},
         "instructions_raw": {"type": ["string", "null"]},
+        "bbox": {"type": ["array", "null"], "items": {"type": "integer"}, "minItems": 4, "maxItems": 4},
         "confidence": {"type": "number"},
     },
     "required": ["brand_name", "confidence"],

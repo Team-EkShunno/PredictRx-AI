@@ -36,6 +36,14 @@ from app.services.prescription_syntax_service import PrescriptionSyntaxService
 
 logger = get_logger("app.services.analysis_orchestrator")
 
+def _sanitize_bbox(raw_bbox: Any) -> Optional[List[int]]:
+    if not isinstance(raw_bbox, (list, tuple)) or len(raw_bbox) != 4:
+        return None
+    try:
+        coords = [max(0, min(1000, int(round(float(x))))) for x in raw_bbox]
+    except (TypeError, ValueError):
+        return None
+    return coords if (coords[0] < coords[2] and coords[1] < coords[3]) else None
 
 class AnalysisOrchestrator:
     """Orchestrates the complete 8-stage prescription analysis pipeline."""
@@ -158,6 +166,7 @@ class AnalysisOrchestrator:
                                 message=iss.get("message") if isinstance(iss, dict) else getattr(iss, "message", ""),
                             )
                         )
+            val_med.bbox = _sanitize_bbox(item.get("bbox"))
             validated_meds.append(val_med)
 
         # Include patient's current ongoing home medications in interaction check

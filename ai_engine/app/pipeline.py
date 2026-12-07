@@ -40,6 +40,14 @@ def _vote(values: list):
     return Counter(vals).most_common(1)[0][0] if vals else None
 
 
+def _merge_bboxes(bboxes: List[Optional[List[int]]]) -> Optional[List[int]]:
+    valid = [b for b in bboxes if b and len(b) == 4]
+    if not valid:
+        return None
+    merged = [int(round(sum(b[i] for b in valid) / len(valid))) for i in range(4)]
+    return merged if (merged[0] < merged[2] and merged[1] < merged[3]) else valid[0]
+
+
 def _needs_adaptive_revote(raw: RawPrescription) -> bool:
     """Trigger self-consistency multi-pass voting when image or medicine confidence is low."""
     if not raw.is_prescription:
@@ -92,6 +100,7 @@ def vote_runs(runs: List[RawPrescription]) -> RawPrescription:
             RawMedicine(
                 brand_name=_vote([m.brand_name for m in matches]) or bm.brand_name,
                 instructions_raw=_vote([m.instructions_raw for m in matches]) or bm.instructions_raw,
+                bbox=_merge_bboxes([m.bbox for m in matches]),
                 confidence=sum(m.confidence for m in matches) / len(matches),
                 agreement=round(min(presence, sum(agree) / len(agree)), 3),
                 **data,
@@ -206,6 +215,7 @@ def _merge_grounding_corrections(
             timing_raw=c_med.timing_raw or orig.timing_raw,
             duration_raw=c_med.duration_raw or orig.duration_raw,
             instructions_raw=c_med.instructions_raw or orig.instructions_raw,
+            bbox=c_med.bbox or orig.bbox,
             confidence=c_med.confidence,
             agreement=orig.agreement,
         )
@@ -280,10 +290,10 @@ def analyze_prescription_image(
 ) -> dict:
     """
     Execute Vision OCR + deterministic validation.
-    - Pass 1: standard autocontrast image (temp=0.0)
-    - Multi-View Pass 2: OpenCV CLAHE + Deskew + Unsharp image (temp=0.2, lazy)
-    - Multi-View Pass 3: Enhanced image + diverse model/provider (temp=0.3, lazy)
-    - Stage-2 DGDA Grounding Loop: Sanitized self-correction with top-5 DGDA candidates when
+- Pass 1: standard autocontrast image (temp=0.0)
+- Multi-View Pass 2: OpenCV CLAHE + Deskew + Unsharp image (temp=0.2, lazy)
+- Multi-View Pass 3: Enhanced image + diverse model/provider (temp=0.3, lazy)
+- Stage-2 DGDA Grounding Loop: Sanitized self-correction with top-5 DGDA candidates when
       any medicine is not DGDA-verified or has confidence < 0.75.
     """
     t0 = time.perf_counter()
