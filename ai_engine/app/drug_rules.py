@@ -8,8 +8,8 @@ and Directorate General of Drug Administration (DGDA) clinical pharmacology guid
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
+from pathlib import Path
 
 _SHARED_SEED_PATH = Path(__file__).resolve().parent / "shared_brand_seed.json"
 BRAND_SEED: dict[str, str] = json.loads(_SHARED_SEED_PATH.read_text(encoding="utf-8"))
@@ -72,33 +72,29 @@ RULES = {
 }
 
 _RULE_PATTERNS: dict[str, re.Pattern[str]] = {
-    k: re.compile(rf"\b{re.escape(k)}\b") for k in RULES
+    k: re.compile(rf"\b{re.escape(k)}\b", re.IGNORECASE) for k in RULES
 }
 
-# Match actual potassium supplements (standalone or supplement salts) while excluding
-# pharmaceutical salt forms of other drugs (e.g. Losartan Potassium, Diclofenac Potassium,
-# Clavulanate Potassium, Potassium Clavulanate, Penicillin V Potassium).
+# Only true potassium supplements should trigger the potassium hyperkalemia rule,
+# NOT pharmaceutical salt forms (e.g., Losartan Potassium, Diclofenac Potassium, Potassium Clavulanate).
 _POTASSIUM_SUPPLEMENT_RE = re.compile(
-    r"^(?:oral\s+)?potassium"
-    r"(?:\s+(?:chloride|citrate|gluconate|bicarbonate|acetate|phosphate|iodide|supplements?))?"
-    r"(?:\s+(?:sr|er|xr|cr))?$"
+    r"^potassium(?:\s+(?:chloride|citrate|gluconate|bicarbonate|acetate|phosphate|iodide|supplement))?$",
+    re.IGNORECASE,
 )
 
 
 def _is_potassium_supplement(generic_lower: str) -> bool:
-    for segment in generic_lower.split("+"):
-        cleaned = re.sub(r"\([^)]*\)", "", segment)
-        cleaned = re.sub(r"\s+", " ", cleaned).strip()
-        if cleaned and _POTASSIUM_SUPPLEMENT_RE.fullmatch(cleaned):
+    for comp in generic_lower.split("+"):
+        if _POTASSIUM_SUPPLEMENT_RE.fullmatch(comp.strip()):
             return True
     return False
 
 
 def match_rule(generic: str | None):
-    """Return list of (key, rule) matched with word-boundary and salt-safe rules."""
+    """Return list of (key, rule) matched safely via word boundaries (salt-form safe)."""
     if not generic:
         return []
-    g = generic.lower()
+    g = generic.lower().strip()
     matched = []
     for k, r in RULES.items():
         if k == "potassium":

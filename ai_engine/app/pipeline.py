@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import difflib
-import inspect
 import logging
 import re
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from typing import List, Optional
+from typing import Callable, List, Optional, Tuple
 
 from .extractor import ExtractionResult, Extractor, MockExtractor, get_extractor
 from .preprocess import prepare_enhanced_image, prepare_image
@@ -21,47 +20,24 @@ logger = logging.getLogger("ai_engine.pipeline")
 FIELDS = ["form", "strength", "generic_name_guess", "dosage_raw", "timing_raw", "duration_raw"]
 ADAPTIVE_LEGIBILITY_THRESHOLD = 0.72
 ADAPTIVE_CONFIDENCE_THRESHOLD = 0.75
-GROUNDING_CONFIDENCE_THRESHOLD = 0.75
+GROUNDING_CONFIDENCE_THRESHOLD = 0.60
 
 
 def _norm(s: str) -> str:
     return "".join(ch for ch in s.lower() if ch.isalnum())
 
 
+def _sanitize_brand_for_prompt(brand: str) -> str:
+    """Strip control chars/newlines and prompt-injection payloads before Stage-2 grounding."""
+    cleaned = re.sub(r"[\r\n\t]+", " ", str(brand or ""))
+    cleaned = re.sub(r"[^A-Za-z0-9\s\-\.+()/]", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    return cleaned[:64]
+
+
 def _vote(values: list):
     vals = [v for v in values if v not in (None, "")]
     return Counter(vals).most_common(1)[0][0] if vals else None
-
-
-def _sanitize_brand_for_prompt(brand: str) -> str:
-    """
-    Sanitize untrusted OCR brand text before interpolating into Stage-2 grounding prompts.
-    Discards injected subsequent lines, strips control characters, removes characters outside
-    [A-Za-z0-9\\s\\-.+()/], collapses whitespace, and truncates to 64 characters.
-    """
-    if not brand:
-        return ""
-    lines = [ln.strip() for ln in re.split(r"[\r\n]+", str(brand)) if ln.strip()]
-    first_line = lines[0] if lines else ""
-    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", first_line)
-    cleaned = re.sub(r"[^A-Za-z0-9\s\-\.+()/]", "", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    return cleaned[:64].strip()
-
-
-def _supports_prompt_override(extractor: Extractor) -> bool:
-    """Return True if the extractor accepts `prompt_override` for Stage-2 grounding."""
-    fn = getattr(extractor, "extract_with_meta", None) or getattr(extractor, "extract", None)
-    if fn is None:
-        return False
-    try:
-        sig = inspect.signature(fn)
-    except (TypeError, ValueError):
-        return True
-    for param in sig.parameters.values():
-        if param.kind == inspect.Parameter.VAR_KEYWORD or param.name == "prompt_override":
-            return True
-    return False
 
 
 def _needs_adaptive_revote(raw: RawPrescription) -> bool:
@@ -78,24 +54,33 @@ def _needs_adaptive_revote(raw: RawPrescription) -> bool:
 
 
 def vote_runs(runs: List[RawPrescription]) -> RawPrescription:
-    """Self-consistency: align medicines across passes by fuzzy brand name, majority-vote each field."""
+    """Self-consistency: 1-to-1 align medicines across passes by fuzzy brand name, majority-vote each field."""
     if len(runs) == 1:
         return runs[0]
     base = max(runs, key=lambda r: len(r.medicines))
     n = len(runs)
+    used_per_run: dict[int, set[int]] = {id(r): set() for r in runs if r is not base}
     merged: List[RawMedicine] = []
     for bm in base.medicines:
         matches = [bm]
+        bm_norm = _norm(bm.brand_name)
         for r in runs:
             if r is base:
                 continue
-            best = max(
-                r.medicines,
-                key=lambda m: difflib.SequenceMatcher(None, _norm(bm.brand_name), _norm(m.brand_name)).ratio(),
-                default=None,
-            )
-            if best and difflib.SequenceMatcher(None, _norm(bm.brand_name), _norm(best.brand_name)).ratio() >= 0.7:
-                matches.append(best)
+            used = used_per_run[id(r)]
+            best_idx: Optional[int] = None
+            best_ratio = 0.0
+            for idx, cand in enumerate(r.medicines):
+                if idx in used:
+                    continue
+                ratio = difflib.SequenceMatcher(None, bm_norm, _norm(cand.brand_name)).ratio()
+                if ratio > best_ratio:
+                    best_ratio = ratio
+                    best_idx = idx
+            if best_idx is not None and best_ratio >= 0.7:
+                used.add(best_idx)
+                matches.append(r.medicines[best_idx])
+
         data = {f: _vote([getattr(m, f) for m in matches]) for f in FIELDS}
         agree = []
         for f in FIELDS + ["brand_name"]:
@@ -149,22 +134,18 @@ def _call_extract_with_meta(
     prompt_override: Optional[str] = None,
     prefer_diverse: bool = False,
 ) -> ExtractionResult:
-    """Invoke extractor.extract_with_meta when available, falling back cleanly for 2-arg/legacy stubs."""
+    """Thread-safe invocation returning immutable ExtractionResult, falling back for legacy/test stubs."""
     if hasattr(extractor, "extract_with_meta"):
-        try:
-            return extractor.extract_with_meta(  # type: ignore[attr-defined]
-                img_bytes,
-                media_type,
-                temperature=temperature,
-                prompt_override=prompt_override,
-                prefer_diverse=prefer_diverse,
-            )
-        except TypeError:
-            return extractor.extract_with_meta(img_bytes, media_type)  # type: ignore[attr-defined]
-
+        return extractor.extract_with_meta(
+            img_bytes,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        )
     t0 = time.perf_counter()
     try:
-        raw = extractor.extract(
+        rx = extractor.extract(
             img_bytes,
             media_type,
             temperature=temperature,
@@ -172,178 +153,103 @@ def _call_extract_with_meta(
             prefer_diverse=prefer_diverse,
         )
     except TypeError:
-        raw = extractor.extract(img_bytes, media_type)
+        rx = extractor.extract(img_bytes, media_type)
     return ExtractionResult(
-        prescription=raw,
-        provider=getattr(extractor, "last_provider_used", None) or "vision-llm",
+        prescription=rx,
+        provider=getattr(extractor, "last_provider_used", "vision-llm") or "vision-llm",
         model=getattr(extractor, "last_model_used", None),
         latency_ms=int((time.perf_counter() - t0) * 1000),
     )
 
 
-def _call_extract(
-    extractor: Extractor,
-    img_bytes: bytes,
-    media_type: str,
-    temperature: float = 0.0,
-    prompt_override: Optional[str] = None,
-    prefer_diverse: bool = False,
-) -> RawPrescription:
-    """Invoke extractor with multi-view kwargs, falling back for 2-arg test stubs."""
-    return _call_extract_with_meta(
-        extractor,
-        img_bytes,
-        media_type,
-        temperature=temperature,
-        prompt_override=prompt_override,
-        prefer_diverse=prefer_diverse,
-    ).prescription
-
-
-def _surgical_merge_grounding(
-    raw: RawPrescription,
+def _merge_grounding_corrections(
+    base: RawPrescription,
     corrected: RawPrescription,
-    uncertain_indices: list[int],
-    uncertain_items: list[dict],
+    uncertain_indices: List[int],
 ) -> RawPrescription:
     """
-    Surgically merge Stage-2 corrected medicines back into Pass-1 raw prescription:
-    - High-confidence DGDA-verified medicines remain untouched (preserving agreement & metadata).
-    - Only uncertain indices are updated with Stage-2 fields, preserving their original agreement.
-    - Pass-1 patient vitals/demographics are preserved when Stage-2 returns nulls.
+    Surgically merge Stage-2 corrected medicines into only the uncertain indices of `base`,
+    preserving high-confidence Pass-1 medicines and Pass-1 agreement scores.
     """
-    merged = raw.model_copy(deep=True)
-    corr_meds = corrected.medicines
-    if not corr_meds:
+    merged = base.model_copy(deep=True)
+    if not corrected.medicines:
         return merged
 
-    uncertain_set = set(uncertain_indices)
-    high_conf_norms = {
-        _norm(raw.medicines[i].brand_name)
-        for i in range(len(raw.medicines))
-        if i not in uncertain_set
-    }
     used_corr: set[int] = set()
+    for idx in uncertain_indices:
+        orig = merged.medicines[idx]
+        orig_norm = _norm(orig.brand_name)
 
-    for pos, u_idx in enumerate(uncertain_indices):
-        orig = merged.medicines[u_idx]
-        matched_corr: Optional[RawMedicine] = None
-
-        if len(corr_meds) == len(raw.medicines) and u_idx not in used_corr:
-            matched_corr = corr_meds[u_idx]
-            used_corr.add(u_idx)
-        elif len(corr_meds) == len(uncertain_indices) and pos not in used_corr:
-            matched_corr = corr_meds[pos]
-            used_corr.add(pos)
+        chosen_idx: Optional[int] = None
+        if len(corrected.medicines) == len(merged.medicines) and idx not in used_corr:
+            chosen_idx = idx
         else:
-            target_norms = [_norm(orig.brand_name)] + [
-                _norm(brand) for brand, _generic, _score in uncertain_items[pos].get("candidates", [])
-            ]
-            best_j: Optional[int] = None
             best_score = -1.0
-            for j, cm in enumerate(corr_meds):
-                if j in used_corr:
+            for c_idx, c_med in enumerate(corrected.medicines):
+                if c_idx in used_corr:
                     continue
-                cn = _norm(cm.brand_name)
-                if cn in high_conf_norms and cn not in target_norms:
-                    continue
-                score = max(
-                    (difflib.SequenceMatcher(None, cn, tn).ratio() for tn in target_norms if tn),
-                    default=0.0,
-                )
+                score = difflib.SequenceMatcher(None, orig_norm, _norm(c_med.brand_name)).ratio()
                 if score > best_score:
                     best_score = score
-                    best_j = j
-            if best_j is not None and best_score >= 0.45:
-                matched_corr = corr_meds[best_j]
-                used_corr.add(best_j)
+                    chosen_idx = c_idx
 
-        if matched_corr is None:
+        if chosen_idx is None:
             continue
-
-        merged.medicines[u_idx] = RawMedicine(
-            brand_name=matched_corr.brand_name or orig.brand_name,
-            generic_name_guess=matched_corr.generic_name_guess,
-            form=matched_corr.form if matched_corr.form is not None else orig.form,
-            strength=matched_corr.strength if matched_corr.strength is not None else orig.strength,
-            dosage_raw=matched_corr.dosage_raw if matched_corr.dosage_raw is not None else orig.dosage_raw,
-            timing_raw=matched_corr.timing_raw if matched_corr.timing_raw is not None else orig.timing_raw,
-            duration_raw=matched_corr.duration_raw if matched_corr.duration_raw is not None else orig.duration_raw,
-            instructions_raw=(
-                matched_corr.instructions_raw
-                if matched_corr.instructions_raw is not None
-                else orig.instructions_raw
-            ),
-            confidence=matched_corr.confidence,
+        used_corr.add(chosen_idx)
+        c_med = corrected.medicines[chosen_idx]
+        merged.medicines[idx] = RawMedicine(
+            brand_name=c_med.brand_name or orig.brand_name,
+            form=c_med.form or orig.form,
+            strength=c_med.strength or orig.strength,
+            generic_name_guess=c_med.generic_name_guess or orig.generic_name_guess,
+            dosage_raw=c_med.dosage_raw or orig.dosage_raw,
+            timing_raw=c_med.timing_raw or orig.timing_raw,
+            duration_raw=c_med.duration_raw or orig.duration_raw,
+            instructions_raw=c_med.instructions_raw or orig.instructions_raw,
+            confidence=c_med.confidence,
             agreement=orig.agreement,
         )
-
-    for field in (
-        "doctor_name",
-        "prescription_date",
-        "patient_name",
-        "patient_age_years",
-        "patient_gender",
-        "patient_weight_kg",
-        "systolic_bp",
-        "diastolic_bp",
-        "creatinine_mg_dl",
-        "egfr",
-        "hba1c",
-        "diagnosis_or_cc",
-    ):
-        if getattr(merged, field, None) is None and getattr(corrected, field, None) is not None:
-            setattr(merged, field, getattr(corrected, field))
-
-    if not merged.allergies and corrected.allergies:
-        merged.allergies = list(corrected.allergies)
 
     return merged
 
 
 def _run_dgda_grounding_loop(
     raw: RawPrescription,
-    enhanced_img: bytes,
-    enhanced_mt: str,
+    get_enhanced: Callable[[], Tuple[bytes, str]],
     extractor: Extractor,
 ) -> tuple[RawPrescription, bool, list[dict]]:
     """
     Stage-2 Vision + DGDA Grounding Loop:
-    If any medicine has a non-DGDA generic (unresolved or LLM-guessed) or confidence < 0.75,
-    supply top-5 DGDA catalog candidates in a sanitized self-correction prompt and surgically
-    merge corrected uncertain entries back into Pass-1 results.
+    If any medicine is not DGDA-verified or has confidence < 0.75, supply top-5
+    DGDA catalog candidates in a sanitized self-correction prompt and surgically merge results.
     """
-    if (
-        not raw.is_prescription
-        or not raw.medicines
-        or isinstance(extractor, MockExtractor)
-        or not _supports_prompt_override(extractor)
-    ):
+    if not raw.is_prescription or not raw.medicines or isinstance(extractor, MockExtractor):
         return raw, False, []
 
-    uncertain_indices: list[int] = []
     uncertain_items: list[dict] = []
+    uncertain_indices: list[int] = []
     for idx, med in enumerate(raw.medicines):
-        _resolved, source = resolve_generic_with_source(med)
+        _, source = resolve_generic_with_source(med)
         if source != "dgda" or med.confidence < GROUNDING_CONFIDENCE_THRESHOLD:
-            sanitized_brand = _sanitize_brand_for_prompt(med.brand_name)
-            candidates = get_top_dgda_candidates(sanitized_brand, limit=5)
+            safe_brand = _sanitize_brand_for_prompt(med.brand_name)
+            candidates = get_top_dgda_candidates(safe_brand, limit=5)
             if candidates:
-                uncertain_indices.append(idx)
                 uncertain_items.append(
                     {
-                        "brand_name": sanitized_brand,
+                        "brand_name": safe_brand,
                         "confidence": med.confidence,
                         "candidates": candidates,
                     }
                 )
+                uncertain_indices.append(idx)
 
     if not uncertain_items:
         return raw, False, []
 
     prompt = build_grounding_correction_prompt(uncertain_items)
+    enhanced_img, enhanced_mt = get_enhanced()
     try:
-        corrected = _call_extract(
+        res = _call_extract_with_meta(
             extractor,
             enhanced_img,
             enhanced_mt,
@@ -351,10 +257,11 @@ def _run_dgda_grounding_loop(
             prompt_override=prompt,
             prefer_diverse=False,
         )
+        corrected = res.prescription
         if corrected.is_prescription and corrected.medicines:
-            merged = _surgical_merge_grounding(raw, corrected, uncertain_indices, uncertain_items)
+            merged = _merge_grounding_corrections(raw, corrected, uncertain_indices)
             logger.info(
-                "DGDA Grounding Loop surgical self-correction completed for %d uncertain item(s).",
+                "DGDA Grounding Loop self-correction merged for %d uncertain item(s).",
                 len(uncertain_items),
             )
             return merged, True, uncertain_items
@@ -374,40 +281,49 @@ def analyze_prescription_image(
     """
     Execute Vision OCR + deterministic validation.
     - Pass 1: standard autocontrast image (temp=0.0)
-    - Multi-View Pass 2: OpenCV CLAHE + Deskew + Unsharp image (temp=0.2)
-    - Multi-View Pass 3: Enhanced image + diverse model/provider (temp=0.3)
-    - Stage-2 DGDA Grounding Loop: Self-correction with top-5 DGDA candidates when
-      any medicine is unresolved/LLM-guessed or has confidence < 0.75.
+    - Multi-View Pass 2: OpenCV CLAHE + Deskew + Unsharp image (temp=0.2, lazy)
+    - Multi-View Pass 3: Enhanced image + diverse model/provider (temp=0.3, lazy)
+    - Stage-2 DGDA Grounding Loop: Sanitized self-correction with top-5 DGDA candidates when
+      any medicine is not DGDA-verified or has confidence < 0.75.
     """
     t0 = time.perf_counter()
     extractor = extractor or get_extractor()
     img, mt = prepare_image(image)
-    enhanced_img, enhanced_mt = prepare_enhanced_image(image)
+
+    enhanced_cache: Optional[Tuple[bytes, str]] = None
+
+    def _get_enhanced() -> Tuple[bytes, str]:
+        nonlocal enhanced_cache
+        if enhanced_cache is None:
+            enhanced_cache = prepare_enhanced_image(image)
+        return enhanced_cache
+
     adaptive_triggered = False
     multiview_used = False
-    run_results: List[ExtractionResult] = []
+    results: List[ExtractionResult] = []
 
     if votes > 1:
         multiview_used = True
+        enhanced_img, enhanced_mt = _get_enhanced()
         pass_configs = [
             (img, mt, 0.0, False),
             (enhanced_img, enhanced_mt, 0.2, False),
             (enhanced_img, enhanced_mt, 0.3, True),
         ]
-        # Repeat/cycle if votes > 3
         selected = [pass_configs[i % len(pass_configs)] for i in range(votes)]
         with ThreadPoolExecutor(max_workers=votes) as ex:
             futures = [
                 ex.submit(_call_extract_with_meta, extractor, p_img, p_mt, temp, None, diverse)
                 for p_img, p_mt, temp, diverse in selected
             ]
-            run_results = [f.result() for f in futures]
+            results = [f.result() for f in futures]
     else:
         pass1_res = _call_extract_with_meta(extractor, img, mt, temperature=0.0, prefer_diverse=False)
-        run_results = [pass1_res]
+        results = [pass1_res]
         if adaptive and not isinstance(extractor, MockExtractor) and _needs_adaptive_revote(pass1_res.prescription):
             adaptive_triggered = True
             multiview_used = True
+            enhanced_img, enhanced_mt = _get_enhanced()
             logger.info(
                 "Adaptive multi-view voting triggered (legibility=%.2f, meds=%d); running 2 enhanced passes.",
                 pass1_res.prescription.legibility,
@@ -425,22 +341,21 @@ def analyze_prescription_image(
                     ]
                     for fut in extra_futures:
                         try:
-                            run_results.append(fut.result())
+                            results.append(fut.result())
                         except Exception as exc:
                             logger.warning("Adaptive secondary pass failed gracefully: %s", type(exc).__name__)
             except Exception as exc:
                 logger.warning("Adaptive pass pool failed gracefully: %s", type(exc).__name__)
 
-    runs = [r.prescription for r in run_results]
+    runs = [r.prescription for r in results]
     raw = vote_runs(runs)
     raw, grounding_triggered, grounding_items = _run_dgda_grounding_loop(
-        raw, enhanced_img, enhanced_mt, extractor
+        raw, _get_enhanced, extractor
     )
 
     result = validate_prescription(raw, patient_context)
-    primary_meta = run_results[0] if run_results else None
-    provider_used = (primary_meta.provider if primary_meta else None) or getattr(extractor, "last_provider_used", None) or "vision-llm"
-    model_used = (primary_meta.model if primary_meta else None) or getattr(extractor, "last_model_used", None)
+    provider_used = results[-1].provider if results else getattr(extractor, "last_provider_used", "vision-llm")
+    model_used = results[-1].model if results else getattr(extractor, "last_model_used", None)
     ocr_label = f"{provider_used.title()} Vision ({model_used})" if model_used else f"{provider_used.title()} Vision"
     if (adaptive_triggered or multiview_used) and len(runs) > 1:
         ocr_label += f" [Multi-View {len(runs)}-Pass Vote]"

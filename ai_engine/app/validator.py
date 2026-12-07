@@ -2,13 +2,12 @@
 Prescription Syntax Validator (deterministic rule engine - NO LLM involved).
 
 Handles BD conventions: 1+0+1, 1-0-1, ১+০+১ (Bangla digits), ½+0+½, 1+1+1+1,
-syrup/spoon formats ("২ চামচ x ৩ বার", "2 tsp 3 times"), BD/TDS/OD/HS/SOS abbreviations,
-and durations ("14 days" / "২ সপ্তাহ" / "1 month" / "continue").
+syrup/spoon formats ("২ চামচ x ৩ বার", "2 tsp 3 times", "10 ml 3 times"),
+BD/TDS/OD/HS/SOS abbreviations, and durations ("14 days" / "২ সপ্তাহ" / "1 month" / "continue").
 """
 from __future__ import annotations
 import difflib
-import importlib.util
-import logging
+import json
 from pathlib import Path
 import re
 from collections import defaultdict
@@ -18,8 +17,6 @@ from typing import Dict, List, Optional, Tuple
 from .drug_rules import BRAND_SEED, match_rule
 from .schemas import Issue, RawMedicine, RawPrescription, ValidatedMedicine
 
-logger = logging.getLogger("ai_engine.validator")
-
 BN_DIGITS = str.maketrans("০১২৩৪৫৬৭৮৯", "0123456789")
 ABBR = {"od": 1, "qd": 1, "daily": 1, "hs": 1, "on": 1, "stat": 1,
         "bd": 2, "bid": 2, "tds": 3, "tid": 3, "qds": 4, "qid": 4,
@@ -28,9 +25,7 @@ SLOT_STEP = 0.25
 MAX_SLOT = 4.0
 MAX_SLOT_TSP = 6.0
 MAX_SLOT_ML = 30.0
-LIQUID_FORMS = frozenset({
-    "syp", "syrup", "susp", "suspension", "drops", "drop", "liq", "liquid", "oral solution", "elixir",
-})
+_PLACEHOLDER_NAMES = {"none", "null", "unknown", "unnamed patient", "demo patient", "redacted"}
 
 
 def _fmt(x: float) -> str:
@@ -45,7 +40,7 @@ class ParsedDose:
     per_day: Optional[float] = None
     slots: Optional[List[float]] = None
     reason: str = ""
-    unit: Optional[str] = None       # None (solid/unspecified) | "ml" | "tsp"
+    unit: Optional[str] = None       # None (solid oral) | "tsp" | "ml"
 
 
 def _to_num(tok: str) -> Optional[float]:
@@ -68,17 +63,16 @@ def parse_dosage(raw: Optional[str]) -> ParsedDose:
         s = s.replace(u, v)
 
     # Handle Bangla & English Spoon/Syrup format BEFORE stripping spaces
-    # e.g., "২ চামচ x ৩ বার", "১ চামচ করে দিনে ৩ বার", "2 tsp x 3 times", "10 ml 3 times", "5 ml x 3"
+    # e.g., "২ চামচ x ৩ বার", "১ চামচ করে দিনে ৩ বার", "2 tsp x 3 times", "10 ml 3 times"
     spoon_match = re.search(
-        r"(\d+(?:\.\d+)?)\s*(চা\s*চামচ|চামচ|tsp|tsf|ml|মি\.?লি\.?)\s*(?:করে)?\s*"
-        r"(?:(?:[xX×*]|দিনে|দৈনিক)\s*(\d+)\s*(?:বার|বেলা|times?)?|(\d+)\s*(?:বার|বেলা|times?))",
+        r"(\d+(?:\.\d+)?)\s*(চামচ|চা\s*চামচ|tsp|tsf|ml|মি\.?লি\.?)\s*(?:করে)?\s*(?:[xX×*]|দিনে|দৈনিক)?\s*(\d+)\s*(?:বার|বেলা|times?)",
         s,
         re.IGNORECASE,
     )
     if spoon_match:
         amt = float(spoon_match.group(1))
         raw_unit = spoon_match.group(2).lower()
-        times = int(spoon_match.group(3) or spoon_match.group(4))
+        times = int(spoon_match.group(3))
         unit = "ml" if ("ml" in raw_unit or "মি" in raw_unit) else "tsp"
         if times == 3:
             slots = [amt, amt, amt]
@@ -114,26 +108,20 @@ def parse_dosage(raw: Optional[str]) -> ParsedDose:
             return ParsedDose("prn", normalized=s.upper(), reason="As-needed (SOS/PRN) - no fixed schedule")
         return ParsedDose("abbr", normalized=s.upper(), per_day=float(pd), reason=f"Latin abbreviation {s.upper()}")
 
-    # Keep '+' and '-' priority so fractions like "1/2+0+1/2" split on '+' first.
-    # Only treat '/' as a slot separator when there are 3 or 4 slash-separated slots (e.g. 1/0/1).
-    for sep in ("+", "-"):
+    toks: Optional[List[str]] = None
+    for sep in ("+", "-", "/"):
         if sep in s:
-            toks = s.split(sep)
-            break
-    else:
-        if "/" in s:
-            slash_toks = s.split("/")
-            if len(slash_toks) in (3, 4):
-                toks = slash_toks
-            elif len(slash_toks) == 2 and all(_to_num(t) is not None for t in slash_toks):
+            parts = s.split(sep)
+            # Prevent bare fractions like "1/2" or "1/4" from being misparsed as morning+night slots
+            if sep == "/" and len(parts) == 2:
                 return ParsedDose(
                     "invalid",
-                    reason=f"Standalone fraction '{raw}' lacks a daily dosing schedule (e.g. morning+noon+night).",
+                    reason=f"Standalone fraction '{raw}' is not a complete daily schedule",
                 )
-            else:
-                return ParsedDose("invalid", reason=f"Unrecognised dosage format '{raw}'")
-        else:
-            return ParsedDose("invalid", reason=f"Unrecognised dosage format '{raw}'")
+            toks = parts
+            break
+    if toks is None:
+        return ParsedDose("invalid", reason=f"Unrecognised dosage format '{raw}'")
 
     vals = [_to_num(t) for t in toks]
     if any(v is None for v in vals):
@@ -183,170 +171,104 @@ def normalize_timing(raw: Optional[str]) -> Optional[str]:
 
 
 # --------------------------------------------------------------- strength
-def _unit_to_mg(value: float, unit: str) -> float:
-    u = unit.lower()
-    if u == "g":
-        return value * 1000.0
-    if u in ("mcg", "µg"):
-        return value / 1000.0
-    return value
-
-
 def strength_mg(strength: Optional[str]) -> Optional[float]:
     if not strength:
         return None
     m = re.fullmatch(r"\s*(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)\s*", str(strength).lower().translate(BN_DIGITS))
     if not m:
         return None
-    return _unit_to_mg(float(m.group(1)), m.group(2))
+    v, u = float(m.group(1)), m.group(2)
+    return v * 1000 if u == "g" else v / 1000 if u in ("mcg", "µg") else v
 
 
 def _split_generic_components(generic: Optional[str]) -> List[str]:
-    """Split single or combination generic names on '+' into normalized active ingredient (API) tokens."""
     if not generic:
         return []
-    components: List[str] = []
-    for part in str(generic).split("+"):
-        cleaned = re.sub(r"\([^)]*\)", "", part)
-        cleaned = re.sub(r"\s+", " ", cleaned).strip().lower()
-        if cleaned:
-            components.append(cleaned)
-    return components
+    return [part.strip().lower() for part in generic.split("+") if part.strip()]
 
 
 def _parse_component_strengths_mg(strength: Optional[str], component_count: int) -> List[Optional[float]]:
-    """
-    Parse strength(s) in mg matching component_count.
-    - component_count == 1: delegates to strength_mg().
-    - component_count > 1: parses explicit multi-strength patterns like '500mg+65mg',
-      '500/65 mg', '500 + 65 mg'. Returns [None] * component_count if ambiguous or unmatched.
-    """
-    if component_count <= 0:
-        return []
+    if not strength or component_count <= 0:
+        return [None] * max(component_count, 0)
     if component_count == 1:
         return [strength_mg(strength)]
-    if not strength:
-        return [None] * component_count
 
     s = str(strength).lower().translate(BN_DIGITS).strip()
     parts = [p.strip() for p in re.split(r"[+/]", s) if p.strip()]
     if len(parts) != component_count:
         return [None] * component_count
 
-    trailing_unit: Optional[str] = None
-    last_match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)", parts[-1])
-    if last_match:
-        trailing_unit = last_match.group(2)
+    trailing_unit_match = re.search(r"(mg|g|mcg|µg)\s*$", parts[-1])
+    fallback_unit = trailing_unit_match.group(1) if trailing_unit_match else None
 
-    parsed: List[Optional[float]] = []
-    for part in parts:
-        m_with_unit = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)", part)
-        if m_with_unit:
-            parsed.append(_unit_to_mg(float(m_with_unit.group(1)), m_with_unit.group(2)))
-            continue
-        m_bare = re.fullmatch(r"(\d+(?:\.\d+)?)", part)
-        if m_bare and trailing_unit:
-            parsed.append(_unit_to_mg(float(m_bare.group(1)), trailing_unit))
-            continue
-        return [None] * component_count
-
-    return parsed
+    result: List[Optional[float]] = []
+    for p in parts:
+        val = strength_mg(p)
+        if val is None and fallback_unit and re.fullmatch(r"\d+(?:\.\d+)?", p):
+            val = strength_mg(f"{p} {fallback_unit}")
+        result.append(val)
+    return result
 
 
 _DGDA_CATALOG_CACHE: Optional[Dict[str, str]] = None
+_DGDA_CATALOG_PATH = Path(__file__).resolve().parent / "dgda_catalog.json"
 
 
 def _get_dgda_brand_map() -> Dict[str, str]:
     """
-    Build a combined brand->generic lookup map from shared_brand_seed.json and,
-    when available, the backend's 408+ DGDA master seed files without circular imports.
+    Load the pre-built static brand->generic lookup map from dgda_catalog.json,
+    falling back gracefully to shared_brand_seed.json (BRAND_SEED) if absent.
     """
     global _DGDA_CATALOG_CACHE
     if _DGDA_CATALOG_CACHE is not None:
         return _DGDA_CATALOG_CACHE
 
     combined: Dict[str, str] = {k.lower(): v for k, v in BRAND_SEED.items()}
-    here = Path(__file__).resolve()
-    candidate_seed_dirs = [
-        here.parents[2] / "backend" / "app" / "db" / "seeds",
-        here.parents[2] / "app" / "db" / "seeds",
-    ]
-    for seed_dir in candidate_seed_dirs:
-        if not seed_dir.is_dir():
-            continue
-        for fname, attr in (
-            ("bd_drugs_data.py", "BD_DRUGS_SEED_DATA"),
-            ("bd_drugs_data_ext.py", "BD_DRUGS_SEED_EXT_DATA"),
-        ):
-            fpath = seed_dir / fname
-            if not fpath.is_file():
-                continue
-            try:
-                spec = importlib.util.spec_from_file_location(f"_dgda_seed_{fname[:-3]}", str(fpath))
-                if spec and spec.loader:
-                    mod = importlib.util.module_from_spec(spec)
-                    spec.loader.exec_module(mod)
-                    rows = getattr(mod, attr, [])
-                    for row in rows:
-                        brand = str(row.get("brand_name") or "").strip().lower()
-                        generic = str(row.get("generic_name") or "").strip().lower()
-                        if not brand or not generic:
-                            continue
-                        combined.setdefault(brand, generic)
-                        base = re.sub(r"\s+\d.*$", "", brand).strip()
-                        if base:
-                            combined.setdefault(base, generic)
-            except Exception:
-                # Standalone ai_engine fallback: keep shared_brand_seed.json
-                continue
-        break
+
+    if _DGDA_CATALOG_PATH.is_file():
+        try:
+            raw_catalog = json.loads(_DGDA_CATALOG_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw_catalog, dict):
+                for brand, generic in raw_catalog.items():
+                    b = str(brand).strip().lower()
+                    g = str(generic).strip()
+                    if b and g:
+                        combined.setdefault(b, g)
+        except Exception:
+            # Corrupt or unreadable catalog -> keep BRAND_SEED fallback
+            pass
 
     _DGDA_CATALOG_CACHE = combined
     return _DGDA_CATALOG_CACHE
 
 
-def _normalize_brand_lookup_key(brand_name: str) -> str:
-    key = re.sub(r"\s+\d.*$", "", (brand_name or "").lower().strip())     # drop strength suffix
-    key = re.sub(r"^(tab|cap|syp|inj|susp|syrup|drop|drops)\.?\s*", "", key).strip()
-    return key
-
-
-def _generics_strongly_conflict(dgda_generic: str, llm_guess: str) -> bool:
-    dgda_comps = _split_generic_components(dgda_generic)
-    guess_comps = _split_generic_components(llm_guess)
-    if not dgda_comps or not guess_comps:
-        return False
-    for gc in guess_comps:
-        for dc in dgda_comps:
-            if gc == dc or gc in dc or dc in gc:
-                return False
-            if difflib.SequenceMatcher(None, gc, dc).ratio() >= 0.72:
-                return False
-    return True
-
-
 def resolve_generic_with_source(med: RawMedicine) -> Tuple[Optional[str], str]:
     """
-    Deterministic DGDA-first generic resolution.
-    Returns (generic_name, source) where source is 'dgda', 'llm_guess', or 'unresolved'.
+    Deterministic-first generic resolution:
+    1. Exact/base lookup in local DGDA brand catalog ("dgda")
+    2. Fallback to Vision LLM guess ("llm_guess")
+    3. Unresolved ("unresolved")
     """
     brand_map = _get_dgda_brand_map()
-    key = _normalize_brand_lookup_key(med.brand_name)
-    dgda_generic = brand_map.get(key) or (brand_map.get(key.split()[0]) if key else None)
-    if dgda_generic:
-        return dgda_generic, "dgda"
+    key = re.sub(r"\s+\d.*$", "", med.brand_name.lower().strip())     # drop strength suffix
+    key = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", key)
+    dgda_match = brand_map.get(key) or brand_map.get(key.split()[0] if key else "")
+    if dgda_match:
+        return dgda_match, "dgda"
     if med.generic_name_guess and med.generic_name_guess.strip():
         return med.generic_name_guess.strip(), "llm_guess"
     return None, "unresolved"
 
 
 def resolve_generic(med: RawMedicine) -> Optional[str]:
-    return resolve_generic_with_source(med)[0]
+    generic, _ = resolve_generic_with_source(med)
+    return generic
 
 
 def get_top_dgda_candidates(brand_name: str, limit: int = 5) -> List[Tuple[str, str, float]]:
     """Return top-N fuzzy-matched DGDA catalog candidates (brand, generic, score) for Stage-2 grounding."""
-    cleaned = _normalize_brand_lookup_key(brand_name)
+    cleaned = re.sub(r"\s+\d.*$", "", (brand_name or "").lower().strip())
+    cleaned = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", cleaned).strip()
     if not cleaned:
         return []
     brand_map = _get_dgda_brand_map()
@@ -374,9 +296,15 @@ def validate_medicine(med: RawMedicine, age: Optional[float] = None, gender: Opt
     timing = normalize_timing(med.timing_raw)
     mg = strength_mg(med.strength)
     is_combo = bool(generic and "+" in generic)
-    form_norm = (med.form or "").lower().strip(". ")
-    is_liquid_form = form_norm in LIQUID_FORMS
-    is_solid_oral = (med.form or "tab").lower().strip(". ") in ("tab", "tablet", "cap", "capsule", "") and dose.unit is None
+    is_solid_oral = (med.form or "tab").lower().strip(". ") in ("tab", "tablet", "cap", "capsule", "")
+
+    # Unit-aware slot ceiling
+    if dose.unit == "ml":
+        max_slot = MAX_SLOT_ML
+    elif dose.unit == "tsp":
+        max_slot = MAX_SLOT_TSP
+    else:
+        max_slot = MAX_SLOT
 
     # --- format checks
     if dose.status == "missing":
@@ -386,23 +314,17 @@ def validate_medicine(med: RawMedicine, age: Optional[float] = None, gender: Opt
     elif dose.status == "slots":
         if all(v == 0 for v in dose.slots):
             _issue(issues, "DOSE_ALL_ZERO", "CRITICAL", "Dosage 0+0+0: no dose is scheduled.")
-        if dose.unit == "ml":
-            max_slot, slot_step = MAX_SLOT_ML, SLOT_STEP
-        elif dose.unit == "tsp":
-            max_slot, slot_step = MAX_SLOT_TSP, SLOT_STEP
-        else:
-            max_slot, slot_step = MAX_SLOT, SLOT_STEP
         for v in dose.slots:
-            step_rem = abs((v / slot_step) - round(v / slot_step))
-            if v < 0 or v > max_slot or step_rem > 1e-6:
+            if v < 0 or v > max_slot or (v / SLOT_STEP) % 1 != 0:
                 _issue(issues, "DOSE_SLOT_IMPLAUSIBLE", "CRITICAL",
                        f"Implausible units per dose ({_fmt(v)}). Possible misread.")
                 break
         else:
-            if any(v > 2 for v in dose.slots) and is_solid_oral and not is_liquid_form:
+            if any(v > 2 for v in dose.slots) and is_solid_oral and dose.unit is None:
                 _issue(issues, "DOSE_SLOT_HIGH", "WARNING", "More than 2 tablets/capsules in one slot - please confirm.")
         if dose.reason:
-            _issue(issues, "DOSE_TWO_SLOT", "INFO", dose.reason)
+            code = "DOSE_LIQUID_SCHEDULE" if dose.unit in ("ml", "tsp") else "DOSE_TWO_SLOT"
+            _issue(issues, code, "INFO", dose.reason)
 
     if med.duration_raw and days is None and not continuous:
         _issue(issues, "DURATION_UNREADABLE", "WARNING", f"Could not interpret duration '{med.duration_raw}'.")
@@ -414,28 +336,11 @@ def validate_medicine(med: RawMedicine, age: Optional[float] = None, gender: Opt
         _issue(issues, "TIMING_MISSING", "INFO", "Meal timing (before/after) not specified.")
     if not med.strength and not re.search(r"\d", med.brand_name):
         _issue(issues, "STRENGTH_MISSING", "WARNING", "Strength not written - confirm product strength.")
-    if generic_source == "llm_guess":
-        _issue(
-            issues,
-            "LLM_GUESSED_GENERIC",
-            "INFO",
-            f"Generic '{generic}' inferred by Vision LLM (brand not in local DGDA catalog); verify before dispensing.",
-        )
-    elif generic_source == "dgda" and med.generic_name_guess and _generics_strongly_conflict(generic or "", med.generic_name_guess):
-        logger.warning(
-            "DGDA catalog generic '%s' overrode conflicting Vision LLM guess '%s' for brand '%s'.",
-            generic,
-            med.generic_name_guess,
-            med.brand_name,
-        )
-        _issue(
-            issues,
-            "DGDA_GENERIC_OVERRIDE",
-            "INFO",
-            f"Deterministic DGDA catalog mapped '{med.brand_name}' to '{generic}' (overriding LLM guess '{med.generic_name_guess.strip()}').",
-        )
-    elif not generic:
+    if not generic:
         _issue(issues, "GENERIC_UNRESOLVED", "INFO", "Generic name unresolved locally; Layer 2 DB lookup required.")
+    elif generic_source == "llm_guess":
+        _issue(issues, "LLM_GUESSED_GENERIC", "INFO",
+               "Generic name came from Vision LLM guess (not matched in local DGDA catalog); verify via Layer 2 DB.")
 
     # --- drug-specific safety rules
     for key, rule in match_rule(generic):
@@ -446,7 +351,7 @@ def validate_medicine(med: RawMedicine, age: Optional[float] = None, gender: Opt
                    + rule.get("note", ""))
         cap = rule.get("elderly_max_daily_mg") if (age and age >= 65 and rule.get("elderly_max_daily_mg")) \
             else rule.get("max_daily_mg")
-        if cap and mg and not is_combo and is_solid_oral and dose.per_day:
+        if cap and mg and not is_combo and is_solid_oral and dose.per_day and dose.unit is None:
             daily = mg * dose.per_day
             if daily > cap:
                 _issue(issues, "DAILY_DOSE_EXCEEDS_MAX", "CRITICAL",
@@ -506,57 +411,53 @@ def validate_prescription(raw: RawPrescription, patient_context: Optional[dict] 
 
     meds = [validate_medicine(m, age, gender, weight) for m in raw.medicines]
 
-    # prescription-level: therapeutic duplication & cumulative daily dose across single + combination APIs
+    # prescription-level: therapeutic duplication & cumulative API daily dose (single + combo)
     rx_alerts: List[dict] = []
-    api_brands: Dict[str, List[str]] = defaultdict(list)
+    groups: Dict[str, List[str]] = defaultdict(list)
     api_daily_mg: Dict[str, float] = defaultdict(float)
-    api_dose_sources: Dict[str, List[Tuple[str, bool]]] = defaultdict(list)
+    api_brands: Dict[str, List[str]] = defaultdict(list)
+    api_has_combo: Dict[str, bool] = defaultdict(bool)
 
-    for raw_med, v in zip(raw.medicines, meds):
-        components = _split_generic_components(v.generic_name)
-        if not components:
-            continue
-        seen_in_med = set()
-        for comp in components:
-            if comp not in seen_in_med:
-                seen_in_med.add(comp)
-                api_brands[comp].append(v.brand_name)
+    for v in meds:
+        comps = _split_generic_components(v.generic_name)
+        for comp in comps:
+            groups[comp].append(v.brand_name)
 
-        dose = parse_dosage(raw_med.dosage_raw)
-        is_solid_oral = (v.form or "tab").lower().strip(". ") in ("tab", "tablet", "cap", "capsule", "") and dose.unit is None
-        if is_solid_oral and v.frequency_per_day:
-            comp_mgs = _parse_component_strengths_mg(v.strength, len(components))
-            is_combo = len(components) > 1
-            for comp, comp_mg in zip(components, comp_mgs):
+        is_solid_oral = (v.form or "tab").lower().strip(". ") in ("tab", "tablet", "cap", "capsule", "")
+        is_liquid_dose = any(i.code == "DOSE_LIQUID_SCHEDULE" for i in v.issues)
+        if comps and is_solid_oral and not is_liquid_dose and v.frequency_per_day:
+            comp_mgs = _parse_component_strengths_mg(v.strength, len(comps))
+            for comp, comp_mg in zip(comps, comp_mgs):
                 if comp_mg is not None:
                     api_daily_mg[comp] += comp_mg * v.frequency_per_day
-                    api_dose_sources[comp].append((v.brand_name, is_combo))
+                    api_brands[comp].append(v.brand_name)
+                    if len(comps) > 1:
+                        api_has_combo[comp] = True
 
-    for g, brands in api_brands.items():
+    for g, brands in groups.items():
         if len(brands) > 1:
             rx_alerts.append({"code": "DUPLICATE_GENERIC", "severity": "WARNING",
                               "message": f"{g.title()} prescribed more than once ({', '.join(brands)}): "
                                          "risk of overdose through duplication."})
 
-    for api, total_mg in api_daily_mg.items():
-        sources = api_dose_sources[api]
-        if len(sources) < 2 and not any(is_combo for _, is_combo in sources):
+    for comp, total_daily in api_daily_mg.items():
+        # Emit prescription-level cumulative alert for cross-drug or combo-drug overdoses
+        if len(api_brands[comp]) <= 1 and not api_has_combo[comp]:
             continue
-        for key, rule in match_rule(api):
+        for key, rule in match_rule(comp):
             cap = rule.get("elderly_max_daily_mg") if (age and age >= 65 and rule.get("elderly_max_daily_mg")) \
                 else rule.get("max_daily_mg")
-            if cap and total_mg > cap:
-                source_brands = ", ".join(b for b, _ in sources)
+            if cap and total_daily > cap:
                 rx_alerts.append({
                     "code": "CUMULATIVE_DAILY_DOSE_EXCEEDS_MAX",
                     "severity": "CRITICAL",
                     "message": (
-                        f"Cumulative {key.capitalize()} daily dose {total_mg:g} mg/day across ({source_brands}) "
-                        f"exceeds max {cap:g} mg/day"
+                        f"Cumulative {key.capitalize()} dose ({total_daily:g} mg/day across "
+                        f"{', '.join(api_brands[comp])}) exceeds max {cap:g} mg/day"
                         f"{' (age >= 65)' if cap != rule.get('max_daily_mg') else ''}."
                     ),
                 })
-                break
+
     if raw.legibility < 0.6:
         rx_alerts.append({"code": "LOW_LEGIBILITY", "severity": "WARNING",
                           "message": f"Image legibility low ({raw.legibility:.0%}); manual verification advised."})
@@ -565,7 +466,11 @@ def validate_prescription(raw: RawPrescription, patient_context: Optional[dict] 
                           "message": "Image does not appear to be a prescription."})
 
     raw_name = getattr(raw, "patient_name", None)
-    clean_name = raw_name if (raw_name and str(raw_name).strip().lower() not in ("none", "null", "unknown", "unnamed patient", "demo patient", "redacted", "porag")) else None
+    clean_name = (
+        str(raw_name).strip()
+        if (raw_name and str(raw_name).strip().lower() not in _PLACEHOLDER_NAMES)
+        else None
+    )
 
     return {
         "extracted_prescription": [m.model_dump() for m in meds],
