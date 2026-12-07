@@ -1,14 +1,16 @@
 """Dashboard overview and system metrics endpoints."""
 
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require_clinician_access
 from app.db.session import get_db
 from app.models.analysis import PrescriptionAnalysis
 from app.models.prescription import Prescription
+from app.models.user import User
 from app.repositories.drug_repo import DrugRepository
 from app.repositories.interaction_repo import InteractionRepository
 from app.repositories.prescription_repo import PrescriptionRepository
@@ -18,7 +20,10 @@ router = APIRouter()
 
 
 @router.get("/overview", response_model=DashboardOverviewResponse, summary="Get Dashboard Overview Metrics")
-def get_dashboard_overview(db: Session = Depends(get_db)) -> DashboardOverviewResponse:
+def get_dashboard_overview(
+    db: Session = Depends(get_db),
+    _current_user: Optional[User] = Depends(require_clinician_access),
+) -> DashboardOverviewResponse:
     """Retrieve high-level clinical metrics and analysis counts for the dashboard header."""
     rx_repo = PrescriptionRepository(db)
     drug_repo = DrugRepository(db)

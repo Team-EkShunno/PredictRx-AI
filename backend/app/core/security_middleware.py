@@ -16,7 +16,7 @@ from app.core.logging import get_logger
 logger = get_logger("app.security")
 
 _SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-_NO_STORE_PATH_PREFIXES = ("/auth/", "/patients", "/predict-rx", "/reports", "/prescriptions")
+_NO_STORE_PATH_PREFIXES = ("/auth/", "/patients", "/predict-rx", "/reports", "/prescriptions", "/dashboard")
 
 
 def _sanitize_request_id(raw_id: Optional[str]) -> str:
@@ -149,10 +149,12 @@ class SecurityHeadersAndTraceMiddleware(BaseHTTPMiddleware):
             policy = _resolve_rate_policy(request.url.path)
             if policy:
                 bucket_name, limit, window_s = policy
-                client_ip = (
-                    request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-                    or (request.client.host if request.client else "unknown")
-                )
+                peer_ip = request.client.host if request.client else "unknown"
+                if settings.TRUST_PROXY_HEADERS:
+                    xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+                    client_ip = xff or peer_ip
+                else:
+                    client_ip = peer_ip
                 allowed, retry_after = rate_limiter.is_allowed(f"{bucket_name}:{client_ip}", limit, window_s)
                 if not allowed:
                     logger.warning("Rate limit exceeded [%s] ip=%s req_id=%s", bucket_name, client_ip, req_id)

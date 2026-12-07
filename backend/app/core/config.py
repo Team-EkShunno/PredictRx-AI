@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     RATE_LIMIT_ENABLED: bool = True
     RATE_LIMIT_AUTH_PER_MIN: int = 30
     RATE_LIMIT_AI_PER_MIN: int = 45
+    TRUST_PROXY_HEADERS: bool = False
     REDIS_URL: Optional[str] = None
     REDIS_CACHE_TTL_SECONDS: int = 86400
 
