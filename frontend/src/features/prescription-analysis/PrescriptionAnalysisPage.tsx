@@ -45,6 +45,7 @@ import { PrescriptionCameraModal } from '@/components/clinical/PrescriptionCamer
 import { PrescriptionProvenanceViewer } from '@/components/clinical/PrescriptionProvenanceViewer';
 import { analyzePrescription, fetchScenarioAnalysis, recheckMedicationsSafety } from '@/services/prescriptionService';
 import { downloadReportPdf } from '@/services/reportService';
+import { downloadFhirR4Bundle } from '@/utils/fhirExport';
 import { PatientContext, PrescriptionAnalysisResult } from '@/types';
 import { MEDICAL_SAFETY_DISCLAIMER, GOLDEN_DEMO_SCENARIOS, GoldenDemoScenario, DEMO_PATIENTS_LIST } from '@/constants';
 import {
@@ -1133,6 +1134,22 @@ export const PrescriptionAnalysisPage: React.FC = () => {
               >
                 <Download className="mr-1.5 h-3.5 w-3.5" />
                 {isBn ? 'PDF ডাউনলোড' : 'Export PDF'}
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  downloadFhirR4Bundle(analysisResult);
+                  toast.success(
+                    isBn
+                      ? 'HL7 FHIR R4 বান্ডেল (JSON) ডাউনলোড হয়েছে।'
+                      : 'HL7 FHIR R4 Bundle (JSON) exported for EHR interoperability.'
+                  );
+                }}
+                className="text-xs border-teal-500/40 text-teal-700 dark:text-teal-300 hover:bg-teal-500/10"
+              >
+                <FileText className="mr-1.5 h-3.5 w-3.5" />
+                {isBn ? 'FHIR R4 এক্সপোর্ট' : 'Export FHIR R4'}
               </Button>
               <Button
                 variant="outline"

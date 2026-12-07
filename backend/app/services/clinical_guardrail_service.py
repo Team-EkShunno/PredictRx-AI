@@ -33,9 +33,31 @@ PREGNANCY_TERATOGENS = {
     "finasteride", "etoricoxib", "misoprostol", "isotretinoin",
 }
 
+_NO_ALLERGY_PLACEHOLDERS = {
+    "none", "nil", "no", "n/a", "na", "nkda", "nka", "unknown",
+    "no known drug allergies", "no known allergies", "none reported",
+}
+
+_POTASSIUM_SUPPLEMENT_RE = re.compile(
+    r"^potassium(?:\s+(?:chloride|citrate|gluconate|bicarbonate|acetate|phosphate|iodide|supplement))?$",
+    re.IGNORECASE,
+)
+
+
+def _is_potassium_supplement(generic: Optional[str]) -> bool:
+    if not generic:
+        return False
+    return any(_POTASSIUM_SUPPLEMENT_RE.fullmatch(comp.strip()) for comp in generic.lower().split("+"))
+
+
+def _is_liquid_concentration(strength: Optional[str]) -> bool:
+    if not strength:
+        return False
+    return bool(re.search(r"/\s*\d*(?:\.\d+)?\s*ml\b", strength.lower()))
+
 
 def _extract_mg(strength: Optional[str]) -> Optional[float]:
-    if not strength:
+    if not strength or _is_liquid_concentration(strength):
         return None
     m = re.search(r"(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)\b", strength.lower())
     if not m:
@@ -52,7 +74,17 @@ def _has_generic(generic: Optional[str], targets: Set[str]) -> bool:
     if not generic:
         return False
     g = generic.lower()
-    return any(t in g for t in targets)
+    return any(re.search(rf"\b{re.escape(t)}\b", g) for t in targets)
+
+
+def _clean_allergies(allergies: List[str]) -> List[str]:
+    cleaned: List[str] = []
+    for raw in allergies or []:
+        tok = str(raw).strip()
+        if not tok or tok.lower() in _NO_ALLERGY_PLACEHOLDERS:
+            continue
+        cleaned.append(tok)
+    return cleaned
 
 
 @dataclass
@@ -121,7 +153,8 @@ class ClinicalGuardrailService:
 
         # Normalize patient context signals
         cond_text = " | ".join(c.lower() for c in patient.conditions)
-        allergy_text = " | ".join(a.lower() for a in patient.allergies)
+        valid_allergies = _clean_allergies(patient.allergies)
+        allergy_text = " | ".join(a.lower() for a in valid_allergies)
         alt_ast_text = (patient.alt_ast or "").lower()
 
         is_ckd_severe = (patient.egfr is not None and patient.egfr < 30) or any(
@@ -141,8 +174,8 @@ class ClinicalGuardrailService:
             report.clinical_factors.append("Hepatic impairment / liver comorbidity")
         if is_pregnant:
             report.clinical_factors.append("Pregnancy / gestational safety constraints")
-        if patient.allergies:
-            report.clinical_factors.append(f"Documented allergies: {', '.join(patient.allergies)}")
+        if valid_allergies:
+            report.clinical_factors.append(f"Documented allergies: {', '.join(valid_allergies)}")
 
         for med in medications:
             gen = (med.generic_name or "").strip()
@@ -152,12 +185,13 @@ class ClinicalGuardrailService:
             # -----------------------------------------------------------------
             # 1. ALLERGY & CROSS-REACTIVITY GUARDRAILS
             # -----------------------------------------------------------------
-            if patient.allergies:
-                for raw_allergy in patient.allergies:
-                    al = raw_allergy.strip().lower()
-                    if not al:
+            if valid_allergies:
+                for raw_allergy in valid_allergies:
+                    al = raw_allergy.lower()
+                    if len(al) < 3:
                         continue
-                    if al in gen_lower or al in brand_lower:
+                    pat = rf"\b{re.escape(al)}\b"
+                    if re.search(pat, gen_lower) or re.search(pat, brand_lower):
                         _add_issue(
                             med,
                             "ALLERGY_DIRECT_MATCH",
@@ -244,7 +278,7 @@ class ClinicalGuardrailService:
             # -----------------------------------------------------------------
             # 2. RENAL (CKD / eGFR) GUARDRAILS
             # -----------------------------------------------------------------
-            if "metformin" in gen_lower:
+            if _has_generic(gen, {"metformin"}):
                 if is_ckd_severe:
                     _add_issue(
                         med,
@@ -297,7 +331,7 @@ class ClinicalGuardrailService:
                     )
                 )
 
-            if ("spironolactone" in gen_lower or "potassium" in gen_lower) and is_ckd_severe:
+            if (_has_generic(gen, {"spironolactone"}) or _is_potassium_supplement(gen)) and is_ckd_severe:
                 _add_issue(
                     med,
                     "RENAL_HYPERKALEMIA_CONTRAINDICATION",
@@ -320,11 +354,11 @@ class ClinicalGuardrailService:
             # 3. HEPATIC / LIVER IMPAIRMENT GUARDRAILS
             # -----------------------------------------------------------------
             if is_hepatic:
-                if "paracetamol" in gen_lower:
-                    mg = _extract_mg(med.strength) or 500.0
+                if _has_generic(gen, {"paracetamol"}):
+                    mg = _extract_mg(med.strength)
                     freq = med.frequency_per_day or 2.0
-                    daily_mg = mg * freq
-                    if daily_mg > 2000.0:
+                    daily_mg = (mg * freq) if mg is not None else None
+                    if daily_mg is not None and daily_mg > 2000.0:
                         _add_issue(
                             med,
                             "HEPATIC_PARACETAMOL_LIMIT",
@@ -387,10 +421,10 @@ class ClinicalGuardrailService:
                     )
 
             # -----------------------------------------------------------------
-            # 5. PEDIATRIC WEIGHT & AGE GUARDRAILS
+            # 5. PEDIATRIC WEIGHT & AGE GUARDRAILS (only when genuine age > 0)
             # -----------------------------------------------------------------
-            if patient.age < 18:
-                if "aspirin" in gen_lower and patient.age < 16:
+            if patient.age is not None and 0 < patient.age < 18:
+                if _has_generic(gen, {"aspirin"}) and patient.age < 16:
                     _add_issue(
                         med,
                         "PEDIATRIC_REYES_SYNDROME",
@@ -408,7 +442,7 @@ class ClinicalGuardrailService:
                         "Pediatric",
                         is_contraindication=True,
                     )
-                if "doxycycline" in gen_lower and patient.age < 8:
+                if _has_generic(gen, {"doxycycline"}) and patient.age < 8:
                     _add_issue(
                         med,
                         "PEDIATRIC_TETRACYCLINE_CONTRAINDICATION",
@@ -417,7 +451,7 @@ class ClinicalGuardrailService:
                         "Pediatric",
                         is_contraindication=True,
                     )
-                if "paracetamol" in gen_lower and patient.age < 16 and patient.weight_kg and patient.weight_kg > 0:
+                if _has_generic(gen, {"paracetamol"}) and patient.age < 16 and patient.weight_kg and patient.weight_kg > 0:
                     unit_mg = _extract_mg(med.strength)
                     freq = med.frequency_per_day
                     if unit_mg and freq:

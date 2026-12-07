@@ -1,6 +1,7 @@
 """OWASP Security Headers, Request-ID Traceability, and Sliding-Window Rate Limiter."""
 
 from collections import defaultdict, deque
+import re
 import threading
 import time
 from typing import Callable, Deque, Dict, Optional, Tuple
@@ -13,6 +14,15 @@ from app.core.config import settings
 from app.core.logging import get_logger
 
 logger = get_logger("app.security")
+
+_SAFE_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+_NO_STORE_PATH_PREFIXES = ("/auth/", "/patients", "/predict-rx", "/reports", "/prescriptions")
+
+
+def _sanitize_request_id(raw_id: Optional[str]) -> str:
+    if raw_id and _SAFE_REQUEST_ID_RE.fullmatch(raw_id.strip()):
+        return raw_id.strip()
+    return uuid.uuid4().hex[:12]
 
 
 class SlidingWindowRateLimiter:
@@ -56,13 +66,19 @@ class SlidingWindowRateLimiter:
                 now_ms = int(time.time() * 1000)
                 cutoff_ms = now_ms - (window_seconds * 1000)
                 redis_key = f"predictrx:rl:{key}"
+                member = f"{now_ms}:{uuid.uuid4().hex[:6]}"
                 pipe = r.pipeline()
                 pipe.zremrangebyscore(redis_key, 0, cutoff_ms)
                 pipe.zcard(redis_key)
-                pipe.zadd(redis_key, {f"{now_ms}:{uuid.uuid4().hex[:6]}": now_ms})
+                pipe.zadd(redis_key, {member: now_ms})
                 pipe.expire(redis_key, window_seconds + 5)
                 _, current_count, _, _ = pipe.execute()
                 if int(current_count) >= limit:
+                    # Remove rejected request so retries don't extend the lockout window
+                    try:
+                        r.zrem(redis_key, member)
+                    except Exception:
+                        pass
                     return False, max(1, window_seconds)
                 return True, 0
             except Exception as exc:
@@ -108,18 +124,23 @@ rate_limiter = SlidingWindowRateLimiter()
 
 def _resolve_rate_policy(path: str) -> Optional[Tuple[str, int, int]]:
     """Return (bucket_name, max_requests, window_seconds) for sensitive endpoints."""
-    if path.endswith("/auth/login") or path.endswith("/auth/register"):
+    normalized = path.rstrip("/")
+    if normalized.endswith("/auth/login") or normalized.endswith("/auth/register"):
         return ("auth", settings.RATE_LIMIT_AUTH_PER_MIN, 60)
-    if path.endswith("/predict-rx/analyze") or path.endswith("/predict-rx/tts"):
+    if (
+        normalized.endswith("/predict-rx/analyze")
+        or normalized.endswith("/predict-rx/recheck")
+        or normalized.endswith("/predict-rx/tts")
+    ):
         return ("ai_cdss", settings.RATE_LIMIT_AI_PER_MIN, 60)
     return None
 
 
 class SecurityHeadersAndTraceMiddleware(BaseHTTPMiddleware):
-    """Inject OWASP security headers, X-Request-ID tracing, and rate limiting."""
+    """Inject OWASP security headers, sanitized X-Request-ID tracing, and rate limiting."""
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
-        req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+        req_id = _sanitize_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = req_id
         t0 = time.perf_counter()
 
@@ -156,7 +177,7 @@ class SecurityHeadersAndTraceMiddleware(BaseHTTPMiddleware):
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
         response.headers["X-XSS-Protection"] = "0"
-        if "/auth/" in request.url.path:
+        if any(seg in request.url.path for seg in _NO_STORE_PATH_PREFIXES):
             response.headers["Cache-Control"] = "no-store"
         if settings.ENVIRONMENT.lower() == "production":
             response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
