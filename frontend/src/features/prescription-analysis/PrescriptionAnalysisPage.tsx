@@ -121,6 +121,15 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   });
   const [isScanningModalDismissed, setIsScanningModalDismissed] = useState(false);
   const [isCameraModalOpen, setIsCameraModalOpen] = useState(false);
+  const scanSeqRef = React.useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (filePreview && filePreview.startsWith('blob:')) {
+        URL.revokeObjectURL(filePreview);
+      }
+    };
+  }, [filePreview]);
 
   const isBn = Boolean(i18n.language && i18n.language.startsWith('bn'));
 
@@ -244,6 +253,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   }, [searchParams]);
 
   const handleSelectScenario = async (scenario: GoldenDemoScenario, instantRun: boolean = false) => {
+    scanSeqRef.current += 1;
     setActiveScenarioId(scenario.scenario_id);
     setSelectedMedIndex(null);
     setCachedOcrMeds(null);
@@ -304,6 +314,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   };
 
   const handleResetForm = () => {
+    scanSeqRef.current += 1;
     reset({
       patient_id: '',
       name: '',
@@ -371,6 +382,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       return;
     }
 
+    const scanId = ++scanSeqRef.current;
     setSelectedMedIndex(null);
     setFile(selectedFile);
     if (selectedFile.type.startsWith('image/')) {
@@ -398,6 +410,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
         conditions: [],
         current_medications: [],
       });
+      if (scanId !== scanSeqRef.current) return;
 
       // 1. Autofill Patient Name (only genuine on-prescription name, never fake/demo placeholders)
       const pName = (result.detected_patient as any)?.name || result.patient_context?.name;
@@ -473,9 +486,12 @@ export const PrescriptionAnalysisPage: React.FC = () => {
           : '✨ AI Vision successfully extracted prescription details directly into the form!'
       );
     } catch (err) {
+      if (scanId !== scanSeqRef.current) return;
       console.warn('Auto-scan on file upload encountered an issue:', err);
     } finally {
-      setIsScanningFile(false);
+      if (scanId === scanSeqRef.current) {
+        setIsScanningFile(false);
+      }
     }
   };
 
@@ -526,6 +542,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   };
 
   const removeFile = () => {
+    scanSeqRef.current += 1;
     setFile(null);
     setSelectedMedIndex(null);
     setCachedOcrMeds(null);
