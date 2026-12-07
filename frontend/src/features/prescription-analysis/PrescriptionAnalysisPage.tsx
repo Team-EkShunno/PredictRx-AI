@@ -246,6 +246,9 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   const handleSelectScenario = async (scenario: GoldenDemoScenario, instantRun: boolean = false) => {
     setActiveScenarioId(scenario.scenario_id);
     setSelectedMedIndex(null);
+    setCachedOcrMeds(null);
+    setScannedFileKey(null);
+    setIsEditingMeds(false);
 
     // 1. Populate form fields
     const ctx = scenario.patient_context;
@@ -263,8 +266,11 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     setValue('current_meds_text', ctx.current_medications?.join(', ') || '');
     setValue('allergies_text', ctx.allergies?.join(', ') || '');
 
-    // 2. Set sample file preview
-    const sampleBlob = new Blob(['sample-prescription-image-bytes'], { type: 'image/jpeg' });
+    // 2. Set sample file preview with valid JPEG magic bytes
+    const sampleBlob = new Blob(
+      [new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), 'sample-prescription-image-bytes'],
+      { type: 'image/jpeg' }
+    );
     const sampleFile = new File([sampleBlob], scenario.sample_file_name, { type: 'image/jpeg' });
     setFile(sampleFile);
     setFilePreview(scenario.preview_image);
@@ -449,15 +455,10 @@ export const PrescriptionAnalysisPage: React.FC = () => {
         setValue('conditions_text', result.patient_context.conditions.join(', '));
       }
 
-      // 7. Autofill Current Medications from extracted Rx
-      const medList =
-        result.extracted_prescription && result.extracted_prescription.length > 0
-          ? result.extracted_prescription
-              .map((m) => `${m.brand_name} (${m.dosage_syntax || '1+0+1'})`)
-              .join(', ')
-          : (result.patient_context?.current_medications || []).join(', ');
-      if (medList) {
-        setValue('current_meds_text', medList);
+      // 7. Keep current_meds_text for baseline patient_context.current_medications only
+      const baselineMeds = (result.patient_context?.current_medications || []).join(', ');
+      if (baselineMeds) {
+        setValue('current_meds_text', baselineMeds);
       }
 
       // 8. Mount full CDSS evaluation results immediately & cache OCR meds to avoid double Vision call on submit
