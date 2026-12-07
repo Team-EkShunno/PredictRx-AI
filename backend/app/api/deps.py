@@ -69,7 +69,7 @@ def get_optional_user(
         return None
 
 
-CLINICIAN_ROLES = {"doctor", "pharmacist", "admin", "clinician"}
+CLINICIAN_ROLES = {"doctor", "clinical_pharmacist", "pharmacist", "reviewer", "admin", "clinician"}
 
 
 def require_clinician_access(

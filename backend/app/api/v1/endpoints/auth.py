@@ -49,6 +49,9 @@ def login(
     )
 
 
+_SELF_REGISTER_ROLES = {"doctor", "clinical_pharmacist", "pharmacist", "reviewer"}
+
+
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED, summary="Register Clinician")
 def register(
     user_in: UserCreate,
@@ -56,6 +59,13 @@ def register(
     lang: str = Depends(get_language),
 ) -> UserResponse:
     """Register a new doctor, clinical pharmacist, or reviewer."""
+    role = (user_in.role or "doctor").strip().lower()
+    if role not in _SELF_REGISTER_ROLES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Self-registration is restricted to clinician roles.",
+        )
+
     repo = UserRepository(db)
     existing = repo.get_by_email(user_in.email)
     if existing:
@@ -68,7 +78,7 @@ def register(
         email=user_in.email.lower().strip(),
         hashed_password=get_password_hash(user_in.password),
         full_name=user_in.full_name.strip(),
-        role=user_in.role,
+        role=role,
         bmdc_number=user_in.bmdc_number,
         department=user_in.department,
         preferred_language=user_in.preferred_language or "en",

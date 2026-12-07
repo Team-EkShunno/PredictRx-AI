@@ -19,7 +19,10 @@ class UserCreate(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8)
     full_name: str = Field(..., min_length=2, max_length=255)
-    role: str = Field("doctor", description="doctor, clinical_pharmacist, reviewer, admin")
+    role: Literal["doctor", "clinical_pharmacist", "pharmacist", "reviewer"] = Field(
+        "doctor",
+        description="doctor, clinical_pharmacist, pharmacist, or reviewer",
+    )
     bmdc_number: Optional[str] = Field(None, max_length=50)
     department: Optional[str] = Field(None, max_length=100)
     preferred_language: Literal["en", "bn"] = Field("en", description="Preferred interface language (en or bn)")
