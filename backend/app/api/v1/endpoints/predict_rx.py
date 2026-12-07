@@ -10,7 +10,7 @@ import sys
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 # Dynamic import of ai_engine from workspace
@@ -676,8 +676,8 @@ def run_demo_scenario(scenario_id: str) -> PrescriptionAnalysisResult:
 
 
 class TTSRequest(BaseModel):
-    text: str
-    lang: str = "bn"
+    text: str = Field(..., min_length=1, max_length=2500)
+    lang: str = Field("bn", pattern=r"^(bn|en)$")
 
 
 _tts_cache: dict[str, bytes] = {}
@@ -721,8 +721,15 @@ async def generate_tts_endpoint(payload: TTSRequest):
                 headers={"X-TTS-Cache": "HIT", "Cache-Control": "public, max-age=86400"},
             )
 
-        # 2. Generate with gTTS off the event loop
-        audio_bytes = await asyncio.to_thread(_synthesize_tts_bytes, clean_text, lang)
+        # 2. Generate with gTTS off the event loop with timeout guard
+        try:
+            audio_bytes = await asyncio.wait_for(
+                asyncio.to_thread(_synthesize_tts_bytes, clean_text, lang),
+                timeout=15.0,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("TTS generation timed out (lang=%s, chars=%d)", lang, len(clean_text))
+            raise HTTPException(status_code=504, detail="TTS generation timed out.")
 
         # Cache in memory (keep last 120 audio snippets)
         if len(_tts_cache) > 120:
@@ -734,7 +741,9 @@ async def generate_tts_endpoint(payload: TTSRequest):
             media_type="audio/mpeg",
             headers={"X-TTS-Cache": "MISS", "Cache-Control": "public, max-age=86400"},
         )
+    except HTTPException:
+        raise
     except Exception as exc:
-        logger.error(f"TTS generation error: {exc}")
-        raise HTTPException(status_code=500, detail=f"TTS generation failed: {exc}")
+        logger.error("TTS generation error: %s", type(exc).__name__)
+        raise HTTPException(status_code=500, detail="TTS generation failed.")
 

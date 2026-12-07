@@ -71,7 +71,8 @@ class AnalysisOrchestrator:
         ai_prescription_alerts: Optional[List[Dict[str, Any]]] = None,
     ) -> PrescriptionAnalysisResult:
         start_time = time.perf_counter()
-        logger.info(f"Starting CDSS analysis for patient: {patient_context.name} (age {patient_context.age})")
+        safe_pid = str(patient_context.patient_id or "auto").replace("\r", "").replace("\n", "")
+        logger.info("Starting CDSS analysis (patient_id=%s, age=%s)", safe_pid, patient_context.age)
 
         # Compute file hash if binary provided
         file_hash = hashlib.sha256(file_bytes).hexdigest() if file_bytes else None
