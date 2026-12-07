@@ -56,10 +56,42 @@ def _is_liquid_concentration(strength: Optional[str]) -> bool:
     return bool(re.search(r"/\s*\d*(?:\.\d+)?\s*ml\b", strength.lower()))
 
 
-def _extract_mg(strength: Optional[str]) -> Optional[float]:
+def _extract_mg(
+    strength: Optional[str],
+    component_index: Optional[int] = None,
+    generic: Optional[str] = None,
+    target_generic: Optional[str] = None,
+) -> Optional[float]:
     if not strength or _is_liquid_concentration(strength):
         return None
-    m = re.search(r"(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)\b", strength.lower())
+    s = strength.lower().strip()
+
+    idx = component_index
+    if idx is None and generic and target_generic and "+" in generic:
+        comps = [c.strip().lower() for c in generic.split("+") if c.strip()]
+        target_l = target_generic.strip().lower()
+        for i, comp in enumerate(comps):
+            if re.search(rf"\b{re.escape(target_l)}\b", comp):
+                idx = i
+                break
+
+    if idx is not None and re.search(r"[+/]", s):
+        parts = [p.strip() for p in re.split(r"[+/]", s) if p.strip()]
+        if 0 <= idx < len(parts):
+            trailing_unit = re.search(r"(mg|g|mcg|µg)\b", parts[-1])
+            fallback_unit = trailing_unit.group(1) if trailing_unit else "mg"
+            part = parts[idx]
+            m_part = re.search(r"(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)?\b", part)
+            if m_part:
+                val = float(m_part.group(1))
+                unit = m_part.group(2) or fallback_unit
+                if unit == "g":
+                    return val * 1000.0
+                if unit in ("mcg", "µg"):
+                    return val / 1000.0
+                return val
+
+    m = re.search(r"(\d+(?:\.\d+)?)\s*(mg|g|mcg|µg)\b", s)
     if not m:
         return None
     val, unit = float(m.group(1)), m.group(2)
@@ -160,8 +192,12 @@ class ClinicalGuardrailService:
         is_ckd_severe = (patient.egfr is not None and patient.egfr < 30) or any(
             k in cond_text for k in ("ckd stage 4", "ckd stage 5", "esrd", "dialysis")
         )
-        is_ckd_mod = is_ckd_severe or (patient.egfr is not None and patient.egfr < 45) or (
-            patient.creatinine is not None and patient.creatinine >= 1.8
+        has_renal_labs = patient.egfr is not None or patient.creatinine is not None
+        is_ckd_mod = (
+            is_ckd_severe
+            or (patient.egfr is not None and patient.egfr < 45)
+            or (patient.creatinine is not None and patient.creatinine >= 1.8)
+            or (not has_renal_labs and any(k in cond_text for k in ("ckd", "chronic kidney disease", "renal impairment")))
         )
         is_hepatic = any(
             k in cond_text for k in ("cirrhosis", "hepatic", "liver failure", "hepatitis", "jaundice", "fatty liver", "nafld", "cld")
@@ -252,7 +288,7 @@ class ClinicalGuardrailService:
                             "Allergy",
                         )
 
-                if any(k in allergy_text for k in ("nsaid", "aspirin", "diclofenac", "ketorolac", "ibuprofen")):
+                if any(k in allergy_text for k in ("nsaid", *NSAID_ALLERGY_CLASS)):
                     if _has_generic(gen, NSAID_ALLERGY_CLASS):
                         _add_issue(
                             med,
@@ -355,7 +391,7 @@ class ClinicalGuardrailService:
             # -----------------------------------------------------------------
             if is_hepatic:
                 if _has_generic(gen, {"paracetamol"}):
-                    mg = _extract_mg(med.strength)
+                    mg = _extract_mg(med.strength, generic=gen, target_generic="paracetamol")
                     freq = med.frequency_per_day or 2.0
                     daily_mg = (mg * freq) if mg is not None else None
                     if daily_mg is not None and daily_mg > 2000.0:
@@ -452,7 +488,7 @@ class ClinicalGuardrailService:
                         is_contraindication=True,
                     )
                 if _has_generic(gen, {"paracetamol"}) and patient.age < 16 and patient.weight_kg and patient.weight_kg > 0:
-                    unit_mg = _extract_mg(med.strength)
+                    unit_mg = _extract_mg(med.strength, generic=gen, target_generic="paracetamol")
                     freq = med.frequency_per_day
                     if unit_mg and freq:
                         daily_mg = unit_mg * freq
