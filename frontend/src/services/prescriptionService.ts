@@ -381,6 +381,8 @@ export async function recheckMedicationsSafety(
     dosage_syntax?: string | null;
     timing?: string | null;
     duration_days?: number | null;
+    confidence?: number;
+    bbox?: [number, number, number, number] | number[] | null;
   }>,
   patientContext: PatientContext
 ): Promise<PrescriptionAnalysisResult> {
@@ -394,6 +396,8 @@ export async function recheckMedicationsSafety(
     timing: m.timing || 'After Meal',
     duration_days: m.duration_days ?? undefined,
     duration: m.duration_days ? `${m.duration_days} days` : undefined,
+    confidence: m.confidence,
+    bbox: m.bbox ?? undefined,
   }));
 
   try {

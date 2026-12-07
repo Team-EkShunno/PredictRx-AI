@@ -206,6 +206,7 @@ async def analyze_prescription_endpoint(
                         "duration_days": m.get("duration_days"),
                         "confidence": m.get("confidence", 0.95),
                         "issues": m.get("issues", []),
+                        "bbox": m.get("bbox"),
                     }
                     for m in extracted
                 ]
