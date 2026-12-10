@@ -6,6 +6,10 @@ from sqlalchemy.orm import Session
 from app.core.logging import get_logger
 from app.repositories.interaction_repo import InteractionRepository
 from app.schemas.analysis import DrugInteractionSchema
+from app.services.drug_class_rules import (
+    detect_therapeutic_duplications,
+    evaluate_class_interactions,
+)
 from app.services.drug_normalization_service import DrugNormalizationService
 
 logger = get_logger("app.services.interaction")
@@ -94,13 +98,14 @@ class InteractionService:
         unique_generics = list(dict.fromkeys(normalized_list))
         results: List[DrugInteractionSchema] = []
         seen_pairs: Set[Tuple[str, str]] = set()
+        reported_pairs: Set[Tuple[str, str]] = set()
 
-        # 1. Pairwise database check + deterministic fallback guardrails
+        # 1. Pairwise database check + deterministic fallback guardrails (Exact Pair Precedence)
         for i in range(len(unique_generics)):
             for j in range(i + 1, len(unique_generics)):
                 g1 = unique_generics[i]
                 g2 = unique_generics[j]
-                pair_key = tuple(sorted([g1, g2]))
+                pair_key = (min(g1, g2), max(g1, g2))
                 if pair_key in seen_pairs:
                     continue
                 seen_pairs.add(pair_key)
@@ -108,6 +113,7 @@ class InteractionService:
                 # Try database match
                 match = self.repo.find_interaction(g1, g2)
                 if match:
+                    reported_pairs.add(pair_key)
                     results.append(
                         DrugInteractionSchema(
                             id=str(match.id),
@@ -125,7 +131,21 @@ class InteractionService:
                     # Deterministic Guardrail Check (Prevents false negatives if pair was unseeded)
                     guardrail = self._evaluate_guardrail_pair(g1, g2)
                     if guardrail:
+                        reported_pairs.add(pair_key)
                         results.append(guardrail)
+
+        # 1b. Class-to-Class Interaction Engine (only for pairs not already covered by exact/guardrail rules)
+        for i in range(len(unique_generics)):
+            for j in range(i + 1, len(unique_generics)):
+                g1 = unique_generics[i]
+                g2 = unique_generics[j]
+                pair_key = (min(g1, g2), max(g1, g2))
+                if pair_key in reported_pairs:
+                    continue
+                class_hit = evaluate_class_interactions(g1, g2)
+                if class_hit:
+                    reported_pairs.add(pair_key)
+                    results.append(class_hit)
 
         # 2. Multi-drug check: "Triple Whammy" (ACEi/ARB + Diuretic + NSAID)
         has_ace_arb = any(_matches(g, ACE_ARB_GENERICS) for g in unique_generics)
@@ -149,6 +169,11 @@ class InteractionService:
                         management_protocol="Urgent Clinician Intervention Required",
                     ),
                 )
+
+        # 3. Therapeutic Duplication Detection (exact generic & same-class)
+        duplications = detect_therapeutic_duplications(normalized_list)
+        if duplications:
+            results.extend(duplications)
 
         return results
 
