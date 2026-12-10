@@ -7,10 +7,12 @@ import re
 from typing import Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.logging import get_logger
 from app.models.drug import BDDrugCatalog
 from app.repositories.drug_repo import DrugRepository
 from app.schemas.drug import DrugNormalizationResult
+from app.services.rxnorm_client import RxNormResolution, rxnorm_client
 
 logger = get_logger("app.services.drug_normalization")
 
@@ -500,6 +502,19 @@ class DrugNormalizationService:
                     normalized_source="generic_fuzzy_fallback",
                 )
 
+        # 7.5. Live NIH RxNorm REST API Fallback (only if local stages 1-7 did not match)
+        if len(cleaned) >= 3 and settings.RXNORM_FALLBACK_ENABLED:
+            rx_match = self._rxnorm_lookup(cleaned)
+            if rx_match and rx_match.generic_name:
+                source = "rxnorm_api" if rx_match.match_type == "rxnorm_exact" else "rxnorm_approx"
+                return DrugNormalizationResult(
+                    brand_name=cleaned.title(),
+                    generic_name=rx_match.generic_name,
+                    is_matched=True,
+                    confidence=rx_match.confidence,
+                    normalized_source=source,
+                )
+
         # 8. Unmatched fallback
         return DrugNormalizationResult(
             brand_name=raw,
@@ -508,6 +523,10 @@ class DrugNormalizationService:
             confidence=0.30,
             normalized_source="raw_unmatched",
         )
+
+    def _rxnorm_lookup(self, term: str) -> Optional[RxNormResolution]:
+        """Query NIH RxNorm REST API fallback safely."""
+        return rxnorm_client.resolve(term)
 
     def _build_result(self, entry: BDDrugCatalog, confidence: float, source: str) -> DrugNormalizationResult:
         """Helper to build DrugNormalizationResult from catalog entry."""

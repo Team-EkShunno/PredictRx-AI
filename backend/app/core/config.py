@@ -111,5 +111,10 @@ class Settings(BaseSettings):
     ANTHROPIC_API_KEY: Optional[str] = None
     ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
 
+    # NIH RxNorm REST API Fallback (Global Generic Normalization)
+    RXNORM_FALLBACK_ENABLED: bool = True
+    RXNORM_TIMEOUT_SECONDS: float = 2.5
+    RXNORM_CACHE_MAXSIZE: int = 1024
+
 
 settings = Settings()
