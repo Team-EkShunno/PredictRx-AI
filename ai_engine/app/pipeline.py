@@ -382,6 +382,7 @@ def analyze_prescription_image(
         "prompt_version": PROMPT_VERSION,
         "provider": provider_used,
         "model": model_used,
+        "model_used": model_used,
         "ocr_engine": ocr_label,
         "legibility": round(raw.legibility, 3),
         "is_prescription": raw.is_prescription,

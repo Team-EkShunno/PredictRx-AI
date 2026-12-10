@@ -1,12 +1,15 @@
-"""Vision LLM adapters with resilient retries, backoff, circuit breaker, and multi-provider failover."""
+"""Vision LLM adapters with strong-only cascading fallback, strict per-tier timeouts, and circuit breaker."""
 from __future__ import annotations
 
 import base64
+import json
 import logging
 import os
-import random
+import re
 import threading
 import time
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Protocol, Tuple
 from pydantic import ValidationError
@@ -15,6 +18,26 @@ from .prompts import PROMPT_VERSION, SYSTEM_PROMPT, USER_PROMPT
 from .schemas import RawPrescription
 
 logger = logging.getLogger("ai_engine.extractor")
+
+DEFAULT_TIER_TIMEOUT_SECONDS = 15.0
+DEFAULT_GEMINI_PRIMARY_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-2.5-pro"
+DEFAULT_GITHUB_MODELS_MODEL = "gpt-4o"
+DEFAULT_GITHUB_MODELS_ENDPOINT = "https://models.inference.ai.azure.com/chat/completions"
+
+FAIL_CLOSED_USER_MESSAGE = (
+    "AI prescription extraction is temporarily busy across all vision models. "
+    "Please enter medications manually or retry shortly."
+)
+
+
+class VisionExtractionUnavailableError(RuntimeError):
+    """Fail-closed error raised when all configured strong vision models fail."""
+
+    def __init__(self, message: str = FAIL_CLOSED_USER_MESSAGE, tier_errors: Optional[List[str]] = None):
+        super().__init__(message)
+        self.user_message = message
+        self.tier_errors = tier_errors or []
 
 _MED = {
     "type": "object",
@@ -130,17 +153,52 @@ def _is_permanent_auth_error(exc: Exception) -> bool:
     )
 
 
-def _is_transient_error(exc: Exception) -> bool:
+def _is_fast_fail_error(exc: Exception) -> bool:
+    """Return True for quota, outage, 404 model-not-found, or timeout errors that must cascade immediately."""
     msg = str(exc).lower()
     return any(
         tok in msg
-        for tok in ("429", "resource_exhausted", "rate limit", "503", "502", "504", "timeout", "timed out", "temporarily", "unavailable")
+        for tok in (
+            "429",
+            "resource_exhausted",
+            "rate limit",
+            "503",
+            "502",
+            "504",
+            "404",
+            "not found",
+            "timeout",
+            "timed out",
+            "deadline",
+            "temporarily",
+            "unavailable",
+        )
     )
 
 
-def _backoff_sleep(attempt: int, base: float = 0.35, max_delay: float = 2.0) -> None:
-    delay = min(max_delay, base * (2 ** attempt) + random.uniform(0.0, 0.15))
-    time.sleep(delay)
+def _is_transient_error(exc: Exception) -> bool:
+    return _is_fast_fail_error(exc)
+
+
+def _get_tier_timeout(explicit: Optional[float] = None) -> float:
+    """Return strict per-tier timeout (default 15.0s) to prevent gateway 504s."""
+    if explicit is not None:
+        return max(1.0, float(explicit))
+    raw = os.getenv("VISION_TIER_TIMEOUT_SECONDS") or os.getenv("GEMINI_TIMEOUT_SECONDS")
+    if raw:
+        try:
+            return max(1.0, min(25.0, float(raw)))
+        except ValueError:
+            pass
+    return DEFAULT_TIER_TIMEOUT_SECONDS
+
+
+def _strip_json_fences(raw_text: str) -> str:
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+    return text.strip()
 
 
 class _ThreadLocalMetaMixin:
@@ -177,23 +235,24 @@ class Extractor(Protocol):
 
 
 class AnthropicExtractor(_ThreadLocalMetaMixin):
-    """Forced tool-use => schema-shaped JSON for images and PDFs with exponential backoff."""
+    """Forced tool-use => schema-shaped JSON for images and PDFs with fast-fail resilience."""
 
     def __init__(
         self,
         model: Optional[str] = None,
         api_key: Optional[str] = None,
-        retries: int = 2,
-        timeout_seconds: float = 35.0,
+        retries: int = 0,
+        timeout_seconds: Optional[float] = None,
     ):
         import anthropic
 
         key = api_key or os.getenv("ANTHROPIC_API_KEY")
         if not key:
             raise RuntimeError("ANTHROPIC_API_KEY not set")
-        self.client = anthropic.Anthropic(api_key=key, timeout=timeout_seconds)
+        self.timeout_seconds = _get_tier_timeout(timeout_seconds)
+        self.client = anthropic.Anthropic(api_key=key, timeout=self.timeout_seconds)
         self.model = model or os.getenv("ANTHROPIC_MODEL", "claude-sonnet-4-5")
-        self.retries = retries
+        self.retries = max(0, retries)
         self._init_meta(default_provider="anthropic", default_model=self.model)
 
     def extract_with_meta(
@@ -242,15 +301,13 @@ class AnthropicExtractor(_ThreadLocalMetaMixin):
                 )
             except Exception as exc:
                 last = exc
-                if _is_permanent_auth_error(exc):
-                    logger.error("Anthropic auth failure (%s): aborting retries.", type(exc).__name__)
+                if _is_permanent_auth_error(exc) or _is_fast_fail_error(exc) or isinstance(exc, ValidationError):
+                    logger.warning("Anthropic fast-fail on model=%s (%s): %s", self.model, type(exc).__name__, exc)
                     raise
-                if attempt < self.retries and (_is_transient_error(exc) or isinstance(exc, (ValidationError, AttributeError))):
-                    logger.warning("Anthropic attempt %d failed (%s); retrying with backoff.", attempt + 1, type(exc).__name__)
-                    _backoff_sleep(attempt)
+                if attempt < self.retries:
                     continue
                 break
-        raise RuntimeError(f"Anthropic vision extraction failed after retries: {last}")
+        raise RuntimeError(f"Anthropic vision extraction failed: {last}")
 
     def extract(
         self,
@@ -270,14 +327,15 @@ class AnthropicExtractor(_ThreadLocalMetaMixin):
 
 
 class GeminiExtractor(_ThreadLocalMetaMixin):
-    """Gemini Vision extractor with ordered model fallback, explicit timeout, and transient backoff."""
+    """Gemini Vision extractor with strong-only model config, strict per-tier timeout, and fast-fail."""
 
     def __init__(
         self,
         api_key: Optional[str] = None,
         model: Optional[str] = None,
-        retries_per_model: int = 1,
+        retries_per_model: int = 0,
         timeout_seconds: Optional[float] = None,
+        fallback_models: Optional[List[str]] = None,
     ):
         from google import genai
         from google.genai import types
@@ -285,7 +343,7 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
         key = api_key or os.getenv("GEMINI_API_KEY")
         if not key:
             raise RuntimeError("GEMINI_API_KEY not set")
-        timeout = timeout_seconds if timeout_seconds is not None else float(os.getenv("GEMINI_TIMEOUT_SECONDS", "35.0"))
+        timeout = _get_tier_timeout(timeout_seconds)
         try:
             self.client = genai.Client(
                 api_key=key,
@@ -294,17 +352,15 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
         except (TypeError, AttributeError):
             self.client = genai.Client(api_key=key)
 
-        self.model = model or os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-        self.retries_per_model = retries_per_model
+        self.model = model or os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_PRIMARY_MODEL)
+        self.retries_per_model = max(0, retries_per_model)
         self.timeout_seconds = timeout
-        self.fallback_models = [
-            self.model,
-            "gemini-2.5-flash",
-            "gemini-2.5-pro",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
-        ]
-        self._init_meta(default_provider="gemini", default_model=None)
+        if fallback_models is not None:
+            self.fallback_models = list(fallback_models)
+        else:
+            backup = os.getenv("GEMINI_FALLBACK_MODEL", DEFAULT_GEMINI_FALLBACK_MODEL)
+            self.fallback_models = [self.model] + ([backup] if backup and backup != self.model else [])
+        self._init_meta(default_provider="gemini", default_model=self.model)
 
     def extract_with_meta(
         self,
@@ -322,8 +378,8 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
         seen = set()
 
         models_order = list(self.fallback_models)
-        if prefer_diverse and "gemini-2.5-pro" in models_order:
-            models_order = ["gemini-2.5-pro"] + [m for m in models_order if m != "gemini-2.5-pro"]
+        if prefer_diverse and len(models_order) > 1:
+            models_order = list(reversed(models_order))
 
         for m in models_order:
             if not m or m in seen:
@@ -332,9 +388,10 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
             for attempt in range(self.retries_per_model + 1):
                 try:
                     logger.info(
-                        "Gemini extraction trying model=%s temp=%.2f (attempt=%d, prompt=%s)",
+                        "Gemini extraction trying model=%s temp=%.2f timeout=%.1fs (attempt=%d, prompt=%s)",
                         m,
                         temperature,
+                        self.timeout_seconds,
                         attempt + 1,
                         PROMPT_VERSION,
                     )
@@ -348,9 +405,12 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
                             response_schema=RawPrescription,
                         ),
                     )
-                    parsed = RawPrescription.model_validate_json(resp.text)
+                    raw_text = getattr(resp, "text", None)
+                    if not raw_text:
+                        raise ValidationError.from_exception_data("RawPrescription", [])
+                    parsed = RawPrescription.model_validate_json(_strip_json_fences(raw_text))
                     self._set_last_meta("gemini", m)
-                    logger.info("Gemini extraction succeeded with model=%s (%d meds)", m, len(parsed.medicines))
+                    logger.info("Gemini extraction succeeded with model_used=%s (%d meds)", m, len(parsed.medicines))
                     return ExtractionResult(
                         prescription=parsed,
                         provider="gemini",
@@ -362,14 +422,140 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
                     if _is_permanent_auth_error(exc):
                         logger.error("Gemini permanent auth error on model=%s: %s", m, type(exc).__name__)
                         raise
-                    if attempt < self.retries_per_model and _is_transient_error(exc):
-                        logger.warning("Gemini transient error on model=%s (%s); backing off.", m, type(exc).__name__)
-                        _backoff_sleep(attempt)
+                    if _is_fast_fail_error(exc) or isinstance(exc, (ValidationError, json.JSONDecodeError, ValueError)):
+                        logger.warning("Gemini fast-fail on model=%s (%s); cascading.", m, type(exc).__name__)
+                        break
+                    if attempt < self.retries_per_model:
                         continue
-                    logger.warning("Gemini model=%s unavailable (%s); trying next fallback.", m, type(exc).__name__)
+                    logger.warning("Gemini model=%s failed (%s); cascading.", m, type(exc).__name__)
                     break
 
-        raise RuntimeError(f"All Gemini fallback models failed. Last error: {last_err}")
+        raise RuntimeError(f"Gemini strong model(s) failed: {last_err}")
+
+    def extract(
+        self,
+        image_bytes: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> RawPrescription:
+        return self.extract_with_meta(
+            image_bytes,
+            media_type,
+            temperature=temperature,
+            prompt_override=prompt_override,
+            prefer_diverse=prefer_diverse,
+        ).prescription
+
+
+class GitHubModelsExtractor(_ThreadLocalMetaMixin):
+    """Cross-provider strong backup via GitHub Models OpenAI-compatible Vision API (gpt-4o)."""
+
+    def __init__(
+        self,
+        token: Optional[str] = None,
+        model: Optional[str] = None,
+        endpoint: Optional[str] = None,
+        timeout_seconds: Optional[float] = None,
+    ):
+        self.token = token or os.getenv("GITHUB_MODELS_TOKEN") or os.getenv("GITHUB_TOKEN")
+        if not self.token:
+            raise RuntimeError("GITHUB_MODELS_TOKEN / GITHUB_TOKEN not set")
+        self.model = model or os.getenv("GITHUB_MODELS_MODEL", DEFAULT_GITHUB_MODELS_MODEL)
+        self.endpoint = endpoint or os.getenv("GITHUB_MODELS_ENDPOINT", DEFAULT_GITHUB_MODELS_ENDPOINT)
+        self.timeout_seconds = _get_tier_timeout(timeout_seconds)
+        self._init_meta(default_provider="github_models", default_model=self.model)
+
+    def _post_json(self, payload: dict, headers: dict) -> dict:
+        try:
+            import httpx
+
+            with httpx.Client(timeout=self.timeout_seconds) as client:
+                resp = client.post(self.endpoint, json=payload, headers=headers)
+            if resp.status_code != 200:
+                raise RuntimeError(f"GitHub Models HTTP {resp.status_code}: {resp.text[:240]}")
+            return resp.json()
+        except ImportError:
+            req = urllib.request.Request(
+                self.endpoint,
+                data=json.dumps(payload).encode("utf-8"),
+                headers=headers,
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
+                    if resp.status != 200:
+                        raise RuntimeError(f"GitHub Models HTTP {resp.status}")
+                    return json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
+                body = exc.read().decode("utf-8", errors="ignore")[:240]
+                raise RuntimeError(f"GitHub Models HTTP {exc.code}: {body}") from exc
+
+    def extract_with_meta(
+        self,
+        image_bytes: bytes,
+        media_type: str = "image/jpeg",
+        temperature: float = 0.0,
+        prompt_override: Optional[str] = None,
+        prefer_diverse: bool = False,
+    ) -> ExtractionResult:
+        if media_type == "application/pdf":
+            raise RuntimeError("GitHub Models gpt-4o chat completions does not support raw PDF media_type")
+
+        t0 = time.perf_counter()
+        encoded = base64.b64encode(image_bytes).decode()
+        schema_hint = json.dumps(TOOL["input_schema"])
+        system_msg = (
+            f"{SYSTEM_PROMPT}\n\n"
+            "Return ONLY a valid JSON object matching this exact JSON Schema (no markdown fences, no commentary):\n"
+            f"{schema_hint}"
+        )
+        payload = {
+            "model": self.model,
+            "temperature": temperature,
+            "max_tokens": 4000,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system_msg},
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": prompt_override or USER_PROMPT},
+                        {"type": "image_url", "image_url": {"url": f"data:{media_type};base64,{encoded}"}},
+                    ],
+                },
+            ],
+        }
+        headers = {
+            "Authorization": f"Bearer {self.token}",
+            "Content-Type": "application/json",
+        }
+
+        logger.info(
+            "GitHub Models extraction trying model=%s temp=%.2f timeout=%.1fs (prompt=%s)",
+            self.model,
+            temperature,
+            self.timeout_seconds,
+            PROMPT_VERSION,
+        )
+        data = self._post_json(payload, headers)
+        choices = data.get("choices") or []
+        if not choices:
+            raise ValidationError.from_exception_data("RawPrescription", [])
+        content = (choices[0].get("message") or {}).get("content")
+        if not content or not isinstance(content, str):
+            raise ValidationError.from_exception_data("RawPrescription", [])
+
+        parsed = RawPrescription.model_validate_json(_strip_json_fences(content))
+        self._set_last_meta("github_models", self.model)
+        logger.info("GitHub Models extraction succeeded with model_used=%s (%d meds)", self.model, len(parsed.medicines))
+        return ExtractionResult(
+            prescription=parsed,
+            provider="github_models",
+            model=self.model,
+            latency_ms=int((time.perf_counter() - t0) * 1000),
+        )
 
     def extract(
         self,
@@ -389,7 +575,7 @@ class GeminiExtractor(_ThreadLocalMetaMixin):
 
 
 class ResilientExtractor(_ThreadLocalMetaMixin):
-    """Failover wrapper across ordered Vision providers with per-provider circuit breaker."""
+    """Strong-only cascading fallback wrapper across ordered Vision tiers with per-tier circuit breaker."""
 
     def __init__(
         self,
@@ -412,11 +598,14 @@ class ResilientExtractor(_ThreadLocalMetaMixin):
     ) -> ExtractionResult:
         errors: List[str] = []
         providers = list(reversed(self.providers)) if (prefer_diverse and len(self.providers) > 1) else self.providers
-        for provider_name, ext in providers:
-            if not self.circuit_breaker.allow_request(provider_name):
-                errors.append(f"{provider_name}: circuit breaker open")
+        for tier_name, ext in providers:
+            tier_model = getattr(ext, "model", None) or getattr(ext, "last_model_used", None)
+            if not self.circuit_breaker.allow_request(tier_name):
+                logger.info("Skipping tier='%s' (model=%s): circuit breaker OPEN.", tier_name, tier_model)
+                errors.append(f"{tier_name}: circuit breaker open")
                 continue
             t0 = time.perf_counter()
+            logger.info("Attempting vision tier='%s' (model=%s, prefer_diverse=%s).", tier_name, tier_model, prefer_diverse)
             try:
                 if hasattr(ext, "extract_with_meta"):
                     res = ext.extract_with_meta(
@@ -439,18 +628,41 @@ class ResilientExtractor(_ThreadLocalMetaMixin):
                         rx = ext.extract(image, media_type)
                     res = ExtractionResult(
                         prescription=rx,
-                        provider=getattr(ext, "last_provider_used", provider_name) or provider_name,
-                        model=getattr(ext, "last_model_used", None),
+                        provider=getattr(ext, "last_provider_used", tier_name) or tier_name,
+                        model=getattr(ext, "last_model_used", tier_model),
                         latency_ms=int((time.perf_counter() - t0) * 1000),
                     )
-                self.circuit_breaker.record_success(provider_name)
+                # Strict schema validation guard even for custom extractors
+                validated_rx = (
+                    res.prescription
+                    if isinstance(res.prescription, RawPrescription)
+                    else RawPrescription.model_validate(res.prescription)
+                )
+                if validated_rx is not res.prescription:
+                    res = ExtractionResult(
+                        prescription=validated_rx,
+                        provider=res.provider,
+                        model=res.model,
+                        latency_ms=res.latency_ms,
+                    )
+                self.circuit_breaker.record_success(tier_name)
                 self._set_last_meta(res.provider, res.model)
+                logger.info(
+                    "Vision extraction succeeded at tier='%s' provider='%s' model_used='%s' in %dms.",
+                    tier_name,
+                    res.provider,
+                    res.model,
+                    res.latency_ms,
+                )
                 return res
             except Exception as exc:
-                self.circuit_breaker.record_failure(provider_name, permanent=_is_permanent_auth_error(exc))
-                logger.warning("Vision provider '%s' failed (%s); checking next provider.", provider_name, type(exc).__name__)
-                errors.append(f"{provider_name}: {exc}")
-        raise RuntimeError(" | ".join(errors))
+                self.circuit_breaker.record_failure(tier_name, permanent=_is_permanent_auth_error(exc))
+                reason = f"{type(exc).__name__}: {str(exc)[:160]}"
+                logger.warning("Vision tier='%s' (model=%s) failed (%s); cascading to next tier.", tier_name, tier_model, reason)
+                errors.append(f"{tier_name}: {reason}")
+
+        logger.error("All configured strong vision tiers failed (fail-closed): %s", " | ".join(errors))
+        raise VisionExtractionUnavailableError(FAIL_CLOSED_USER_MESSAGE, tier_errors=errors)
 
     def extract(
         self,
@@ -510,36 +722,84 @@ class MockExtractor(_ThreadLocalMetaMixin):
 
 
 def get_extractor(provider: Optional[str] = None) -> Extractor:
+    """
+    Build the Strong-Only Multi-Model Cascading Fallback Chain:
+      1. Tier 1: GEMINI_MODEL (default: gemini-2.5-flash)
+      2. Tier 2: GEMINI_FALLBACK_MODEL (default: gemini-2.5-pro)
+      3. Tier 3: GitHub Models gpt-4o (GITHUB_MODELS_TOKEN / GITHUB_TOKEN)
+      4. Optional: Anthropic Claude (ANTHROPIC_API_KEY)
+    """
     from dotenv import load_dotenv
 
     load_dotenv()
     has_gemini = bool(os.getenv("GEMINI_API_KEY"))
+    has_github = bool(os.getenv("GITHUB_MODELS_TOKEN") or os.getenv("GITHUB_TOKEN"))
     has_anthropic = bool(os.getenv("ANTHROPIC_API_KEY"))
 
-    preferred = (provider or os.getenv("LLM_PROVIDER") or ("gemini" if has_gemini else "anthropic")).lower()
+    tier_timeout = _get_tier_timeout()
+    preferred = (provider or os.getenv("LLM_PROVIDER") or "gemini").lower()
     ordered: List[Tuple[str, Extractor]] = []
 
-    def _try_add_gemini() -> None:
-        if has_gemini:
-            ordered.append(("gemini", GeminiExtractor()))
+    def _add_gemini_tiers() -> None:
+        if not has_gemini:
+            logger.info("Skipping Gemini tiers: GEMINI_API_KEY not configured.")
+            return
+        primary_model = os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_PRIMARY_MODEL).strip() or DEFAULT_GEMINI_PRIMARY_MODEL
+        backup_model = os.getenv("GEMINI_FALLBACK_MODEL", DEFAULT_GEMINI_FALLBACK_MODEL).strip() or DEFAULT_GEMINI_FALLBACK_MODEL
+        ordered.append(
+            (
+                "gemini_primary",
+                GeminiExtractor(
+                    model=primary_model,
+                    fallback_models=[primary_model],
+                    retries_per_model=0,
+                    timeout_seconds=tier_timeout,
+                ),
+            )
+        )
+        if backup_model and backup_model != primary_model:
+            ordered.append(
+                (
+                    "gemini_backup",
+                    GeminiExtractor(
+                        model=backup_model,
+                        fallback_models=[backup_model],
+                        retries_per_model=0,
+                        timeout_seconds=tier_timeout,
+                    ),
+                )
+            )
 
-    def _try_add_anthropic() -> None:
-        if has_anthropic:
-            ordered.append(("anthropic", AnthropicExtractor()))
+    def _add_github_tier() -> None:
+        if not has_github:
+            logger.info("Skipping GitHub Models tier: GITHUB_MODELS_TOKEN/GITHUB_TOKEN not configured.")
+            return
+        ordered.append(("github_models", GitHubModelsExtractor(timeout_seconds=tier_timeout)))
+
+    def _add_anthropic_tier() -> None:
+        if not has_anthropic:
+            return
+        ordered.append(("anthropic", AnthropicExtractor(retries=0, timeout_seconds=tier_timeout)))
 
     if preferred == "anthropic":
-        _try_add_anthropic()
-        _try_add_gemini()
+        _add_anthropic_tier()
+        _add_gemini_tiers()
+        _add_github_tier()
+    elif preferred in ("github", "github_models"):
+        _add_github_tier()
+        _add_gemini_tiers()
+        _add_anthropic_tier()
     else:
-        _try_add_gemini()
-        _try_add_anthropic()
+        _add_gemini_tiers()
+        _add_github_tier()
+        _add_anthropic_tier()
 
     if not ordered:
         # Preserve original error behavior if no API keys are configured
         if preferred == "anthropic":
             return AnthropicExtractor()
+        if preferred in ("github", "github_models"):
+            return GitHubModelsExtractor()
         return GeminiExtractor()
 
-    if len(ordered) == 1:
-        return ordered[0][1]
     return ResilientExtractor(ordered)
