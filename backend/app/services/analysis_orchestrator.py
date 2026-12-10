@@ -36,6 +36,7 @@ from app.services.prescription_syntax_service import PrescriptionSyntaxService
 
 logger = get_logger("app.services.analysis_orchestrator")
 
+
 def _sanitize_bbox(raw_bbox: Any) -> Optional[List[int]]:
     if not isinstance(raw_bbox, (list, tuple)) or len(raw_bbox) != 4:
         return None
@@ -44,6 +45,7 @@ def _sanitize_bbox(raw_bbox: Any) -> Optional[List[int]]:
     except (TypeError, ValueError):
         return None
     return coords if (coords[0] < coords[2] and coords[1] < coords[3]) else None
+
 
 class AnalysisOrchestrator:
     """Orchestrates the complete 8-stage prescription analysis pipeline."""
@@ -116,6 +118,7 @@ class AnalysisOrchestrator:
         validated_meds: List[ValidatedMedicineSchema] = []
         generics_for_interaction: List[str] = []
         prescription_alerts: List[PrescriptionAlertSchema] = []
+        unverified_meds_found = False
 
         # Add any prescription-level alerts detected by Vision/AI pipeline
         if ai_prescription_alerts:
@@ -136,23 +139,74 @@ class AnalysisOrchestrator:
             form_raw = item.get("form") or "Tablet"
             strength_raw = item.get("strength") or ""
 
-            # Normalization
+            # 1. Deterministic Brand Normalization
             norm_res = self.normalization_service.normalize(brand_token)
-            generic_name = norm_res.generic_name or item.get("generic_name") or item.get("generic_name_guess")
-            if generic_name:
+            is_verified = norm_res.is_matched
+            generic_name = norm_res.generic_name
+            resolved_brand_name = norm_res.brand_name if norm_res.is_matched else brand_token
+            resolved_strength = norm_res.strength if norm_res.is_matched else None
+            resolved_form = norm_res.dosage_form if norm_res.is_matched else None
+            resolved_confidence = norm_res.confidence
+
+            # 2. If brand didn't match, verify AI's generic guess against canonical catalog/registry
+            if not is_verified:
+                raw_guess = item.get("generic_name") or item.get("generic_name_guess")
+                if raw_guess:
+                    guess_norm = self.normalization_service.normalize(str(raw_guess))
+                    if guess_norm.is_matched and guess_norm.generic_name:
+                        is_verified = True
+                        generic_name = guess_norm.generic_name
+                        resolved_confidence = min(guess_norm.confidence, 0.85)
+
+            if is_verified and generic_name:
                 generics_for_interaction.append(generic_name)
+            else:
+                # Never treat an unverified drug as a confirmed generic
+                generic_name = None
+                unverified_meds_found = True
+
+            # Keep low confidence for unverified items instead of defaulting to 0.90
+            effective_confidence = (
+                resolved_confidence
+                if is_verified
+                else min(resolved_confidence, float(item.get("confidence", 0.30)))
+            )
 
             # Syntax & rules
             val_med = self.syntax_service.validate_medicine(
-                brand_name=norm_res.brand_name or brand_token,
+                brand_name=resolved_brand_name,
                 generic_name=generic_name,
                 dose_raw=str(dose_raw),
                 duration_raw=str(duration_raw),
                 timing_raw=timing_raw,
-                strength=norm_res.strength or strength_raw,
-                form=norm_res.dosage_form or form_raw,
-                confidence=norm_res.confidence if norm_res.is_matched else item.get("confidence", 0.90),
+                strength=resolved_strength or strength_raw,
+                form=resolved_form or form_raw,
+                confidence=effective_confidence,
             )
+
+            # Fail-Safe: Flag unverified drugs explicitly (neither confirmed safe nor unsafe)
+            if not is_verified:
+                val_med.needs_review = True
+                unverified_msg = (
+                    f"'{brand_token}' was not found in the verified DGDA/BD drug catalog. "
+                    "Cannot confirm safe or unsafe—manual clinician verification is required."
+                )
+                existing_codes = {i.code for i in val_med.issues}
+                if "UNVERIFIED_DRUG_MANUAL_REVIEW" not in existing_codes:
+                    val_med.issues.append(
+                        IssueSchema(
+                            code="UNVERIFIED_DRUG_MANUAL_REVIEW",
+                            severity="WARNING",
+                            message=unverified_msg,
+                        )
+                    )
+                prescription_alerts.append(
+                    PrescriptionAlertSchema(
+                        code="UNVERIFIED_DRUG_MANUAL_REVIEW",
+                        severity="WARNING",
+                        message=f"{brand_token}: {unverified_msg}",
+                    )
+                )
 
             # Merge issues from AI pipeline if present
             if item.get("issues"):
@@ -173,8 +227,20 @@ class AnalysisOrchestrator:
         # Include patient's current ongoing home medications in interaction check
         for cur_med in patient_context.current_medications:
             norm_cur = self.normalization_service.normalize(cur_med)
-            if norm_cur.generic_name:
+            if norm_cur.is_matched and norm_cur.generic_name:
                 generics_for_interaction.append(norm_cur.generic_name)
+            else:
+                unverified_meds_found = True
+                prescription_alerts.append(
+                    PrescriptionAlertSchema(
+                        code="UNVERIFIED_CURRENT_MED_MANUAL_REVIEW",
+                        severity="WARNING",
+                        message=(
+                            f"Ongoing medication '{cur_med}' could not be matched in the verified catalog. "
+                            "Drug-drug interaction screening is incomplete—manual clinician review required."
+                        ),
+                    )
+                )
 
         # -------------------------------------------------------------
         # Stage 5: Drug Interactions, Triple Whammy & Clinical Guardrails
@@ -277,6 +343,7 @@ class AnalysisOrchestrator:
                 "risk_level": clinical_risk.risk_classification,
                 "interactions_count": len(detected_interactions),
                 "medications_count": len(validated_meds),
+                "unverified_meds_found": unverified_meds_found,
             },
         )
 
@@ -291,7 +358,11 @@ class AnalysisOrchestrator:
         overall_rating = "SAFE"
         if clinical_risk.risk_classification == "CRITICAL":
             overall_rating = "HIGH_RISK_INTERVENTION_NEEDED"
-        elif clinical_risk.risk_classification in ("HIGH", "MODERATE"):
+        elif (
+            clinical_risk.risk_classification in ("HIGH", "MODERATE")
+            or unverified_meds_found
+            or needs_review_count > 0
+        ):
             overall_rating = "CAUTION_REQUIRED"
 
         ocr_error_codes = {"AI_API_KEY_INVALID", "AI_API_QUOTA_EXCEEDED", "OCR_EXTRACTION_FAILED"}

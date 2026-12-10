@@ -623,6 +623,16 @@ export const PrescriptionAnalysisPage: React.FC = () => {
     }
   };
 
+  const hasUnverifiedMedications = Boolean(
+    analysisResult &&
+      (analysisResult.extracted_prescription.some(
+        (m) => !m.generic_name || m.issues.some((i) => i.code === 'UNVERIFIED_DRUG_MANUAL_REVIEW')
+      ) ||
+        analysisResult.prescription_level_alerts?.some(
+          (a) => a.code === 'UNVERIFIED_CURRENT_MED_MANUAL_REVIEW'
+        ))
+  );
+
   return (
     <div className="space-y-6">
       {/* Top Header & Reference Cases Bar */}
@@ -1060,35 +1070,46 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       {/* Analysis Results Display */}
       {analysisResult && (
         <div className="space-y-6 animate-in fade-in-50 duration-500">
-          {/* Prescription-Level Alerts (API Key, Quota, OCR Failures) */}
+          {/* Prescription-Level Alerts (API Key, Quota, OCR Failures, Unverified Drugs) */}
           {analysisResult.prescription_level_alerts && analysisResult.prescription_level_alerts.length > 0 && (
             <div className="space-y-3">
-              {analysisResult.prescription_level_alerts.map((alert, idx) => (
-                <Alert
-                  key={idx}
-                  variant={alert.severity === 'CRITICAL' ? 'critical' : 'warning'}
-                  className={alert.code === 'AI_API_KEY_INVALID' ? 'border-amber-500/80 bg-amber-50/90 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100' : ''}
-                >
-                  <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                  <AlertTitle className="text-sm font-bold flex items-center space-x-2">
-                    <span>
-                      {alert.code === 'AI_API_KEY_INVALID'
-                        ? (isBn ? '⚠️ এআই এপিআই কী সতর্কতা (AI Key Not Valid / 401)' : '⚠️ AI Service Alert: API Key Not Valid (401)')
-                        : alert.code === 'AI_API_QUOTA_EXCEEDED'
-                        ? (isBn ? '⚠️ এআই সার্ভিস কোটা শেষ (Quota Exceeded / 429)' : '⚠️ AI API Quota Exceeded (429)')
-                        : (isBn ? 'প্রেসক্রিপশন সতর্কতা' : 'Prescription Alert')}
-                    </span>
-                    <Badge variant="outline" className="text-[10px] font-mono uppercase ml-2">
-                      {alert.severity}
-                    </Badge>
-                  </AlertTitle>
-                  <AlertDescription className="text-xs mt-1.5 leading-relaxed">
-                    {alert.code === 'AI_API_KEY_INVALID' && isBn
-                      ? 'আপনার দেওয়া Google Gemini API Key কার্যকর হচ্ছে না বা মেয়াদোত্তীর্ণ (401 Unauthorized)। অনুগ্রহ করে .env ফাইলে একটি সচল এপিআই কী যুক্ত করে ব্যাকএন্ড রিস্টার্ট করুন। ডেমো স্যাম্পল টেস্ট করতে ওপরের "নমুনা কেস দেখুন" বাটনে ক্লিক করুন।'
-                      : alert.message}
-                  </AlertDescription>
-                </Alert>
-              ))}
+              {analysisResult.prescription_level_alerts.map((alert, idx) => {
+                const isUnverifiedAlert =
+                  alert.code === 'UNVERIFIED_DRUG_MANUAL_REVIEW' ||
+                  alert.code === 'UNVERIFIED_CURRENT_MED_MANUAL_REVIEW';
+                return (
+                  <Alert
+                    key={idx}
+                    variant={alert.severity === 'CRITICAL' ? 'critical' : 'warning'}
+                    className={
+                      alert.code === 'AI_API_KEY_INVALID' || isUnverifiedAlert
+                        ? 'border-amber-500/80 bg-amber-50/90 dark:bg-amber-950/40 text-amber-950 dark:text-amber-100'
+                        : ''
+                    }
+                  >
+                    <AlertTriangle className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+                    <AlertTitle className="text-sm font-bold flex items-center space-x-2">
+                      <span>
+                        {alert.code === 'AI_API_KEY_INVALID'
+                          ? (isBn ? '⚠️ এআই এপিআই কী সতর্কতা (AI Key Not Valid / 401)' : '⚠️ AI Service Alert: API Key Not Valid (401)')
+                          : alert.code === 'AI_API_QUOTA_EXCEEDED'
+                          ? (isBn ? '⚠️ এআই সার্ভিস কোটা শেষ (Quota Exceeded / 429)' : '⚠️ AI API Quota Exceeded (429)')
+                          : isUnverifiedAlert
+                          ? (isBn ? '⚠️ অচেনা ওষুধ শনাক্ত — ম্যানুয়াল যাচাই প্রয়োজন' : '⚠️ Unverified Drug Detected — Manual Review Required')
+                          : (isBn ? 'প্রেসক্রিপশন সতর্কতা' : 'Prescription Alert')}
+                      </span>
+                      <Badge variant="outline" className="text-[10px] font-mono uppercase ml-2">
+                        {alert.severity}
+                      </Badge>
+                    </AlertTitle>
+                    <AlertDescription className="text-xs mt-1.5 leading-relaxed">
+                      {alert.code === 'AI_API_KEY_INVALID' && isBn
+                        ? 'আপনার দেওয়া Google Gemini API Key কার্যকর হচ্ছে না বা মেয়াদোত্তীর্ণ (401 Unauthorized)। অনুগ্রহ করে .env ফাইলে একটি সচল এপিআই কী যুক্ত করে ব্যাকএন্ড রিস্টার্ট করুন। ডেমো স্যাম্পল টেস্ট করতে ওপরের "নমুনা কেস দেখুন" বাটনে ক্লিক করুন।'
+                        : alert.message}
+                    </AlertDescription>
+                  </Alert>
+                );
+              })}
             </div>
           )}
 
@@ -1332,135 +1353,152 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                             </td>
                           </tr>
                         ) : (
-                          (isEditingMeds ? editingMeds : analysisResult.extracted_prescription).map((med, idx) => (
-                          <tr
-                            key={idx}
-                            onClick={() => {
-                              if (!isEditingMeds && med.bbox) {
-                                setSelectedMedIndex(selectedMedIndex === idx ? null : idx);
-                                document.getElementById('provenance-viewer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-                              }
-                            }}
-                            className={`${
-                              med.issues.some((i) => i.severity === 'CRITICAL')
-                                ? 'bg-red-50/30 dark:bg-red-950/20'
-                                : ''
-                            } ${
-                              selectedMedIndex === idx
-                                ? 'ring-2 ring-inset ring-teal-500 bg-teal-50/40 dark:bg-teal-950/30'
-                                : ''
-                            } ${!isEditingMeds && med.bbox ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40' : ''}`}
-                          >
-                            <td className="py-3 px-4 font-semibold text-foreground">
-                              {isEditingMeds ? (
-                                <input
-                                  type="text"
-                                  aria-label={`Brand name ${idx + 1}`}
-                                  value={med.brand_name}
-                                  onChange={(e) => {
-                                    const next = [...editingMeds];
-                                    next[idx] = { ...next[idx], brand_name: e.target.value };
-                                    setEditingMeds(next);
-                                  }}
-                                  className="w-36 rounded border border-input bg-background px-2 py-1 text-xs font-semibold"
-                                />
-                              ) : (
-                                med.brand_name
-                              )}
-                              <span className="block text-[10px] text-muted-foreground">
-                                {isBn ? 'ধরন:' : 'Form:'} {translateFormText(med.form || undefined, isBn)} • {isBn ? 'মাত্রা:' : 'Strength:'} {med.strength || (isBn ? 'প্রযোজ্য নয়' : 'N/A')}
-                              </span>
-                            </td>
-                            <td className="py-3 px-4 font-medium text-teal-800 dark:text-teal-300">
-                              {isEditingMeds ? (
-                                <input
-                                  type="text"
-                                  aria-label={`Generic name ${idx + 1}`}
-                                  value={med.generic_name || ''}
-                                  onChange={(e) => {
-                                    const next = [...editingMeds];
-                                    next[idx] = { ...next[idx], generic_name: e.target.value };
-                                    setEditingMeds(next);
-                                  }}
-                                  placeholder="Generic"
-                                  className="w-36 rounded border border-input bg-background px-2 py-1 text-xs"
-                                />
-                              ) : (
-                                med.generic_name || 'Unmapped Brand'
-                              )}
-                            </td>
-                            <td className="py-3 px-4">
-                              {isEditingMeds ? (
-                                <input
-                                  type="text"
-                                  aria-label={`Dosage syntax ${idx + 1}`}
-                                  value={med.dosage_syntax || ''}
-                                  onChange={(e) => {
-                                    const next = [...editingMeds];
-                                    next[idx] = { ...next[idx], dosage_syntax: e.target.value };
-                                    setEditingMeds(next);
-                                  }}
-                                  className="w-24 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
-                                />
-                              ) : (
-                                <span className="font-mono font-semibold">{med.dosage_syntax || 'N/A'}</span>
-                              )}
-                              <span className="block text-[10px] text-muted-foreground">{translateTimingText(med.timing || undefined, isBn)}</span>
-                            </td>
-                            <td className="py-3 px-4">
-                              {isEditingMeds ? (
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={365}
-                                  aria-label={`Duration days ${idx + 1}`}
-                                  value={med.duration_days ?? ''}
-                                  onChange={(e) => {
-                                    const next = [...editingMeds];
-                                    const val = e.target.value ? Number(e.target.value) : null;
-                                    next[idx] = { ...next[idx], duration_days: val };
-                                    setEditingMeds(next);
-                                  }}
-                                  className="w-20 rounded border border-input bg-background px-2 py-1 text-xs"
-                                />
-                              ) : (
-                                <span className={med.duration_days && med.duration_days > 5 && (med.generic_name?.toLowerCase().includes('ketorolac') || /rolac|torax|ketonic/i.test(med.brand_name)) ? 'font-bold text-red-600 dark:text-red-400' : ''}>
-                                  {med.duration_days ? `${med.duration_days} ${isBn ? 'দিন' : 'days'}` : (isBn ? 'চলমান' : 'Continue')}
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-4">
-                              {med.syntax_valid ? (
-                                <Badge variant="success" className="text-[10px]">
-                                  {isBn ? 'সঠিক গঠন' : 'Valid Syntax'}
-                                </Badge>
-                              ) : (
-                                <Badge variant="critical" className="text-[10px]">
-                                  {isBn ? 'সীমা অতিক্রান্ত' : 'Ceiling Exceeded'}
-                                </Badge>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 space-y-1">
-                              {med.issues.length === 0 ? (
-                                <span className="text-muted-foreground">{isBn ? 'কোনো সমস্যা নেই' : 'None'}</span>
-                              ) : (
-                                med.issues.map((issue, iIdx) => (
-                                  <div
-                                    key={iIdx}
-                                    className={`text-[11px] p-1.5 rounded ${
-                                      issue.severity === 'CRITICAL'
-                                        ? 'bg-red-100 dark:bg-red-950/60 text-red-900 dark:text-red-200'
-                                        : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
-                                    }`}
-                                  >
-                                    <strong className="block font-semibold">{translateIssueCode(issue.code, isBn)}:</strong>
-                                    <span>{translateIssueMessage(issue.message, isBn)}</span>
-                                  </div>
-                                ))
-                              )}
-                            </td>
-                          </tr>
-                        )))}
+                          (isEditingMeds ? editingMeds : analysisResult.extracted_prescription).map((med, idx) => {
+                            const isUnverifiedMed =
+                              !med.generic_name ||
+                              med.issues.some((i) => i.code === 'UNVERIFIED_DRUG_MANUAL_REVIEW');
+                            const hasCriticalIssue = med.issues.some((i) => i.severity === 'CRITICAL');
+                            return (
+                              <tr
+                                key={idx}
+                                onClick={() => {
+                                  if (!isEditingMeds && med.bbox) {
+                                    setSelectedMedIndex(selectedMedIndex === idx ? null : idx);
+                                    document.getElementById('provenance-viewer')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+                                  }
+                                }}
+                                className={`${
+                                  hasCriticalIssue
+                                    ? 'bg-red-50/30 dark:bg-red-950/20'
+                                    : isUnverifiedMed
+                                    ? 'bg-amber-50/30 dark:bg-amber-950/15'
+                                    : ''
+                                } ${
+                                  selectedMedIndex === idx
+                                    ? 'ring-2 ring-inset ring-teal-500 bg-teal-50/40 dark:bg-teal-950/30'
+                                    : ''
+                                } ${!isEditingMeds && med.bbox ? 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40' : ''}`}
+                              >
+                                <td className="py-3 px-4 font-semibold text-foreground">
+                                  {isEditingMeds ? (
+                                    <input
+                                      type="text"
+                                      aria-label={`Brand name ${idx + 1}`}
+                                      value={med.brand_name}
+                                      onChange={(e) => {
+                                        const next = [...editingMeds];
+                                        next[idx] = { ...next[idx], brand_name: e.target.value };
+                                        setEditingMeds(next);
+                                      }}
+                                      className="w-36 rounded border border-input bg-background px-2 py-1 text-xs font-semibold"
+                                    />
+                                  ) : (
+                                    med.brand_name
+                                  )}
+                                  <span className="block text-[10px] text-muted-foreground">
+                                    {isBn ? 'ধরন:' : 'Form:'} {translateFormText(med.form || undefined, isBn)} • {isBn ? 'মাত্রা:' : 'Strength:'} {med.strength || (isBn ? 'প্রযোজ্য নয়' : 'N/A')}
+                                  </span>
+                                </td>
+                                <td className="py-3 px-4 font-medium text-teal-800 dark:text-teal-300">
+                                  {isEditingMeds ? (
+                                    <input
+                                      type="text"
+                                      aria-label={`Generic name ${idx + 1}`}
+                                      value={med.generic_name || ''}
+                                      onChange={(e) => {
+                                        const next = [...editingMeds];
+                                        next[idx] = { ...next[idx], generic_name: e.target.value };
+                                        setEditingMeds(next);
+                                      }}
+                                      placeholder="Generic"
+                                      className="w-36 rounded border border-input bg-background px-2 py-1 text-xs"
+                                    />
+                                  ) : med.generic_name ? (
+                                    med.generic_name
+                                  ) : (
+                                    <Badge variant="warning" className="text-[10px]">
+                                      {isBn ? 'তালিকা-বহির্ভূত (Unverified)' : 'Unverified Brand'}
+                                    </Badge>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4">
+                                  {isEditingMeds ? (
+                                    <input
+                                      type="text"
+                                      aria-label={`Dosage syntax ${idx + 1}`}
+                                      value={med.dosage_syntax || ''}
+                                      onChange={(e) => {
+                                        const next = [...editingMeds];
+                                        next[idx] = { ...next[idx], dosage_syntax: e.target.value };
+                                        setEditingMeds(next);
+                                      }}
+                                      className="w-24 rounded border border-input bg-background px-2 py-1 text-xs font-mono"
+                                    />
+                                  ) : (
+                                    <span className="font-mono font-semibold">{med.dosage_syntax || 'N/A'}</span>
+                                  )}
+                                  <span className="block text-[10px] text-muted-foreground">{translateTimingText(med.timing || undefined, isBn)}</span>
+                                </td>
+                                <td className="py-3 px-4">
+                                  {isEditingMeds ? (
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={365}
+                                      aria-label={`Duration days ${idx + 1}`}
+                                      value={med.duration_days ?? ''}
+                                      onChange={(e) => {
+                                        const next = [...editingMeds];
+                                        const val = e.target.value ? Number(e.target.value) : null;
+                                        next[idx] = { ...next[idx], duration_days: val };
+                                        setEditingMeds(next);
+                                      }}
+                                      className="w-20 rounded border border-input bg-background px-2 py-1 text-xs"
+                                    />
+                                  ) : (
+                                    <span className={med.duration_days && med.duration_days > 5 && (med.generic_name?.toLowerCase().includes('ketorolac') || /rolac|torax|ketonic/i.test(med.brand_name)) ? 'font-bold text-red-600 dark:text-red-400' : ''}>
+                                      {med.duration_days ? `${med.duration_days} ${isBn ? 'দিন' : 'days'}` : (isBn ? 'চলমান' : 'Continue')}
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4">
+                                  {isUnverifiedMed ? (
+                                    <Badge variant="warning" className="text-[10px]">
+                                      {isBn ? 'যাচাই প্রয়োজন' : 'Manual Review'}
+                                    </Badge>
+                                  ) : med.syntax_valid ? (
+                                    <Badge variant="success" className="text-[10px]">
+                                      {isBn ? 'সঠিক গঠন' : 'Valid Syntax'}
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="critical" className="text-[10px]">
+                                      {isBn ? 'সীমা অতিক্রান্ত' : 'Ceiling Exceeded'}
+                                    </Badge>
+                                  )}
+                                </td>
+                                <td className="py-3 px-4 space-y-1">
+                                  {med.issues.length === 0 ? (
+                                    <span className="text-muted-foreground">{isBn ? 'কোনো সমস্যা নেই' : 'None'}</span>
+                                  ) : (
+                                    med.issues.map((issue, iIdx) => (
+                                      <div
+                                        key={iIdx}
+                                        className={`text-[11px] p-1.5 rounded ${
+                                          issue.severity === 'CRITICAL'
+                                            ? 'bg-red-100 dark:bg-red-950/60 text-red-900 dark:text-red-200'
+                                            : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
+                                        }`}
+                                      >
+                                        <strong className="block font-semibold">{translateIssueCode(issue.code, isBn)}:</strong>
+                                        <span>{translateIssueMessage(issue.message, isBn)}</span>
+                                      </div>
+                                    ))
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
                       </tbody>
                     </table>
                   </div>
@@ -1536,19 +1574,35 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                 </CardHeader>
                 <CardContent className="space-y-4">
                   {analysisResult.drug_interactions.length === 0 ? (
-                    <div className="flex flex-col items-center justify-center py-8 text-center border rounded-xl border-dashed border-emerald-500/30 bg-emerald-500/5 p-6">
-                      <CheckCircle2 className="h-10 w-10 text-emerald-500 mb-2" />
-                      <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
-                        {isBn
-                          ? 'কোনো ক্ষতিকর ওষুধের মিথস্ক্রিয়া শনাক্ত হয়নি'
-                          : 'No Adverse Drug-Drug Interactions Detected'}
-                      </p>
-                      <p className="text-xs text-muted-foreground mt-1 max-w-md">
-                        {isBn
-                          ? 'প্রেসক্রিপশনভুক্ত ওষুধসমূহ এবং রোগীর পূর্ববর্তী নিয়মিত ওষুধগুলোর মধ্যে কোনো বিপজ্জনক পারস্পরিক সংঘাত নেই। এগুলো একসাথে গ্রহণ করা চিকিৎসাগতভাবে নিরাপদ।'
-                          : 'The prescribed medications and patient baseline therapy do not exhibit any documented adverse pharmacodynamic or pharmacokinetic collisions.'}
-                      </p>
-                    </div>
+                    hasUnverifiedMedications ? (
+                      <div className="flex flex-col items-center justify-center py-8 text-center border rounded-xl border-dashed border-amber-500/40 bg-amber-500/5 p-6">
+                        <AlertTriangle className="h-10 w-10 text-amber-500 mb-2" />
+                        <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">
+                          {isBn
+                            ? 'আংশিক যাচাই: তালিকা-বহির্ভূত ওষুধ পাওয়া গেছে'
+                            : 'Incomplete Screening: Unverified Drug(s) Present'}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1 max-w-md">
+                          {isBn
+                            ? 'এক বা একাধিক ওষুধ আমাদের ভেরিফায়েড ডেটাবেসে না থাকায় সম্পূর্ণ ইন্টারঅ্যাকশন যাচাই সম্ভব হয়নি। এই প্রেসক্রিপশনটিকে নিরাপদ বা অনিরাপদ কোনোটিই নিশ্চিত করা যাচ্ছে না—চিকিৎসকের ম্যানুয়াল যাচাই আবশ্যক।'
+                            : 'One or more medications are not in the verified catalog, so interaction screening is incomplete. This prescription cannot be confirmed as safe or unsafe—manual clinician review is required.'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center justify-center py-8 text-center border rounded-xl border-dashed border-emerald-500/30 bg-emerald-500/5 p-6">
+                        <CheckCircle2 className="h-10 w-10 text-emerald-500 mb-2" />
+                        <p className="text-sm font-semibold text-emerald-700 dark:text-emerald-400">
+                          {isBn
+                            ? 'কোনো ক্ষতিকর ওষুধের মিথস্ক্রিয়া শনাক্ত হয়নি'
+                            : 'No Adverse Drug-Drug Interactions Detected'}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1 max-w-md">
+                          {isBn
+                            ? 'প্রেসক্রিপশনভুক্ত ওষুধসমূহ এবং রোগীর পূর্ববর্তী নিয়মিত ওষুধগুলোর মধ্যে কোনো বিপজ্জনক পারস্পরিক সংঘাত নেই। এগুলো একসাথে গ্রহণ করা চিকিৎসাগতভাবে নিরাপদ।'
+                            : 'The prescribed medications and patient baseline therapy do not exhibit any documented adverse pharmacodynamic or pharmacokinetic collisions.'}
+                        </p>
+                      </div>
+                    )
                   ) : (
                     analysisResult.drug_interactions.map((interaction) => {
                       const bnInter = isBn ? CLINICAL_INTERACTIONS_MAP_BN[interaction.id] : null;

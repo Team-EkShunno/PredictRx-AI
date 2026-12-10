@@ -219,6 +219,36 @@ class ClinicalGuardrailService:
             brand_lower = med.brand_name.lower()
 
             # -----------------------------------------------------------------
+            # 0. FAIL-SAFE GUARD: Unverified / Unmapped Drug
+            # Never silently pass as safe, and never fabricate a contraindication.
+            # Direct brand-name allergy check still runs below if applicable.
+            # -----------------------------------------------------------------
+            if not gen:
+                med.needs_review = True
+                existing_codes = {i.code for i in med.issues}
+                if "UNVERIFIED_DRUG_MANUAL_REVIEW" not in existing_codes:
+                    unverified_msg = (
+                        f"'{med.brand_name}' is not mapped to a verified generic. "
+                        "Cannot confirm safe or unsafe—automated renal, hepatic, pregnancy, "
+                        "pediatric, and class-allergy checks require manual clinician review."
+                    )
+                    med.issues.append(
+                        IssueSchema(
+                            code="UNVERIFIED_DRUG_MANUAL_REVIEW",
+                            severity="WARNING",
+                            message=unverified_msg,
+                        )
+                    )
+                    report.warning_count += 1
+                    report.prescription_alerts.append(
+                        PrescriptionAlertSchema(
+                            code="UNVERIFIED_DRUG_MANUAL_REVIEW",
+                            severity="WARNING",
+                            message=f"{med.brand_name}: {unverified_msg}",
+                        )
+                    )
+
+            # -----------------------------------------------------------------
             # 1. ALLERGY & CROSS-REACTIVITY GUARDRAILS
             # -----------------------------------------------------------------
             if valid_allergies:
