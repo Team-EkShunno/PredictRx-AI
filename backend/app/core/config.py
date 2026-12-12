@@ -108,6 +108,12 @@ class Settings(BaseSettings):
     LLM_PROVIDER: str = "gemini"
     GEMINI_API_KEY: Optional[str] = None
     GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_FALLBACK_MODEL: str = "gemini-2.5-pro"
+    VISION_TIER_TIMEOUT_SECONDS: float = 25.0
+    GITHUB_MODELS_TOKEN: Optional[str] = None
+    GITHUB_MODELS_MODEL: str = "gpt-4o"
+    GITHUB_MODELS_FALLBACK_MODEL: str = "openai/gpt-4o-mini"
+    GITHUB_MODELS_ENDPOINT: str = "https://models.inference.ai.azure.com/chat/completions"
     ANTHROPIC_API_KEY: Optional[str] = None
     ANTHROPIC_MODEL: str = "claude-sonnet-4-5"
 

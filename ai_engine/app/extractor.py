@@ -19,10 +19,11 @@ from .schemas import RawPrescription
 
 logger = logging.getLogger("ai_engine.extractor")
 
-DEFAULT_TIER_TIMEOUT_SECONDS = 15.0
+DEFAULT_TIER_TIMEOUT_SECONDS = 25.0
 DEFAULT_GEMINI_PRIMARY_MODEL = "gemini-2.5-flash"
 DEFAULT_GEMINI_FALLBACK_MODEL = "gemini-2.5-pro"
 DEFAULT_GITHUB_MODELS_MODEL = "gpt-4o"
+DEFAULT_GITHUB_MODELS_FALLBACK_MODEL = "openai/gpt-4o-mini"
 DEFAULT_GITHUB_MODELS_ENDPOINT = "https://models.inference.ai.azure.com/chat/completions"
 
 FAIL_CLOSED_USER_MESSAGE = (
@@ -187,7 +188,7 @@ def _get_tier_timeout(explicit: Optional[float] = None) -> float:
     raw = os.getenv("VISION_TIER_TIMEOUT_SECONDS") or os.getenv("GEMINI_TIMEOUT_SECONDS")
     if raw:
         try:
-            return max(1.0, min(25.0, float(raw)))
+            return max(1.0, min(60.0, float(raw)))
         except ValueError:
             pass
     return DEFAULT_TIER_TIMEOUT_SECONDS
@@ -795,9 +796,18 @@ def get_extractor(provider: Optional[str] = None) -> Extractor:
 
     def _add_github_tier() -> None:
         if not has_github:
-            logger.info("Skipping GitHub Models tier: GITHUB_MODELS_TOKEN/GITHUB_TOKEN not configured.")
+            logger.info("Skipping GitHub Models tiers: GITHUB_MODELS_TOKEN/GITHUB_TOKEN not configured.")
             return
-        ordered.append(("github_models", GitHubModelsExtractor(timeout_seconds=tier_timeout)))
+        primary_gh_model = os.getenv("GITHUB_MODELS_MODEL", DEFAULT_GITHUB_MODELS_MODEL).strip() or DEFAULT_GITHUB_MODELS_MODEL
+        ordered.append(("github_models", GitHubModelsExtractor(model=primary_gh_model, timeout_seconds=tier_timeout)))
+        fallback_gh_model = os.getenv("GITHUB_MODELS_FALLBACK_MODEL", DEFAULT_GITHUB_MODELS_FALLBACK_MODEL).strip()
+        if fallback_gh_model and fallback_gh_model != primary_gh_model:
+            ordered.append(
+                (
+                    "github_models_fallback",
+                    GitHubModelsExtractor(model=fallback_gh_model, timeout_seconds=tier_timeout),
+                )
+            )
 
     def _add_anthropic_tier() -> None:
         if not has_anthropic:

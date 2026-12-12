@@ -134,7 +134,12 @@ def test_tier1_and_tier2_fail_cascades_to_tier3_github_models_gpt4o(monkeypatch)
         patch.object(GitHubModelsExtractor, "_post_json", return_value=gh_response) as mock_post,
     ):
         ext = get_extractor()
-        assert [n for n, _ in ext.providers] == ["gemini_primary", "gemini_backup", "github_models"]
+        assert [n for n, _ in ext.providers] == [
+            "gemini_primary",
+            "gemini_backup",
+            "github_models",
+            "github_models_fallback",
+        ]
         res = ext.extract_with_meta(b"\xff\xd8\xff\xe0img", "image/jpeg")
 
     assert calls == ["gemini-2.5-flash", "gemini-2.5-pro"]
@@ -201,4 +206,49 @@ def test_all_tiers_failing_triggers_fail_closed_error(monkeypatch):
 
     assert calls == ["gemini-2.5-flash", "gemini-2.5-pro"]
     assert str(exc_info.value) == FAIL_CLOSED_USER_MESSAGE
-    assert len(exc_info.value.tier_errors) == 3
+    assert len(exc_info.value.tier_errors) == 4
+
+
+def test_tier4_github_models_fallback_succeeds_and_skips_duplicate_model(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini-key")
+    monkeypatch.setenv("GITHUB_MODELS_TOKEN", "fake-gh-token")
+    monkeypatch.setenv("GITHUB_MODELS_MODEL", "gpt-4o")
+    monkeypatch.setenv("GITHUB_MODELS_FALLBACK_MODEL", "openai/gpt-4o-mini")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    fake_client, calls = _mock_gemini_client_with_outcomes(
+        {
+            "gemini-2.5-flash": RuntimeError("429 RESOURCE_EXHAUSTED"),
+            "gemini-2.5-pro": RuntimeError("503 Service Unavailable"),
+        }
+    )
+
+    gh_models_called: list[str] = []
+
+    def _fake_post_json(self, payload: dict, headers: dict):
+        gh_models_called.append(payload["model"])
+        if payload["model"] == "gpt-4o":
+            raise RuntimeError("GitHub Models HTTP 429: rate limit")
+        return {"choices": [{"message": {"content": SAMPLE_VALID_JSON}}]}
+
+    with (
+        patch("google.genai.Client", return_value=fake_client),
+        patch.object(GitHubModelsExtractor, "_post_json", autospec=True, side_effect=_fake_post_json),
+    ):
+        ext = get_extractor()
+        res = ext.extract_with_meta(b"\xff\xd8\xff\xe0img", "image/jpeg")
+
+    assert calls == ["gemini-2.5-flash", "gemini-2.5-pro"]
+    assert gh_models_called == ["gpt-4o", "openai/gpt-4o-mini"]
+    assert res.provider == "github_models"
+    assert res.model == "openai/gpt-4o-mini"
+    assert ext.last_model_used == "openai/gpt-4o-mini"
+
+    # When GITHUB_MODELS_FALLBACK_MODEL is empty or identical, Tier 4 is skipped
+    monkeypatch.setenv("GITHUB_MODELS_FALLBACK_MODEL", "")
+    ext_empty = get_extractor()
+    assert [n for n, _ in ext_empty.providers] == ["gemini_primary", "gemini_backup", "github_models"]
+
+    monkeypatch.setenv("GITHUB_MODELS_FALLBACK_MODEL", "gpt-4o")
+    ext_same = get_extractor()
+    assert [n for n, _ in ext_same.providers] == ["gemini_primary", "gemini_backup", "github_models"]
