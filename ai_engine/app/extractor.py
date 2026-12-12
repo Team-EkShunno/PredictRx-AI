@@ -473,9 +473,20 @@ class GitHubModelsExtractor(_ThreadLocalMetaMixin):
 
             with httpx.Client(timeout=self.timeout_seconds) as client:
                 resp = client.post(self.endpoint, json=payload, headers=headers)
-            if resp.status_code != 200:
-                raise RuntimeError(f"GitHub Models HTTP {resp.status_code}: {resp.text[:240]}")
-            return resp.json()
+            raw_text = resp.text or ""
+            if resp.status_code >= 400:
+                logger.warning("GitHub Models HTTP %s: %s", resp.status_code, raw_text[:300])
+                raise RuntimeError(f"GitHub Models HTTP {resp.status_code}: {raw_text[:200]}")
+            if not raw_text.strip():
+                logger.warning("GitHub Models returned empty body (HTTP %s).", resp.status_code)
+                raise RuntimeError(f"GitHub Models returned empty body (HTTP {resp.status_code})")
+            try:
+                return resp.json()
+            except ValueError as exc:
+                logger.warning("GitHub Models invalid JSON (HTTP %s): %s", resp.status_code, raw_text[:300])
+                raise RuntimeError(
+                    f"GitHub Models returned invalid JSON (HTTP {resp.status_code}): {raw_text[:200]}"
+                ) from exc
         except ImportError:
             req = urllib.request.Request(
                 self.endpoint,
@@ -485,12 +496,23 @@ class GitHubModelsExtractor(_ThreadLocalMetaMixin):
             )
             try:
                 with urllib.request.urlopen(req, timeout=self.timeout_seconds) as resp:
-                    if resp.status != 200:
-                        raise RuntimeError(f"GitHub Models HTTP {resp.status}")
-                    return json.loads(resp.read().decode("utf-8"))
+                    status_code = getattr(resp, "status", 200)
+                    raw_text = resp.read().decode("utf-8", errors="ignore")
+                    if status_code >= 400:
+                        logger.warning("GitHub Models HTTP %s: %s", status_code, raw_text[:300])
+                        raise RuntimeError(f"GitHub Models HTTP {status_code}: {raw_text[:200]}")
+                    if not raw_text.strip():
+                        raise RuntimeError(f"GitHub Models returned empty body (HTTP {status_code})")
+                    try:
+                        return json.loads(raw_text)
+                    except ValueError as exc:
+                        raise RuntimeError(
+                            f"GitHub Models returned invalid JSON (HTTP {status_code}): {raw_text[:200]}"
+                        ) from exc
             except urllib.error.HTTPError as exc:
-                body = exc.read().decode("utf-8", errors="ignore")[:240]
-                raise RuntimeError(f"GitHub Models HTTP {exc.code}: {body}") from exc
+                body = exc.read().decode("utf-8", errors="ignore")[:300]
+                logger.warning("GitHub Models HTTP %s: %s", exc.code, body)
+                raise RuntimeError(f"GitHub Models HTTP {exc.code}: {body[:200]}") from exc
 
     def extract_with_meta(
         self,
@@ -547,7 +569,8 @@ class GitHubModelsExtractor(_ThreadLocalMetaMixin):
         if not content or not isinstance(content, str):
             raise ValidationError.from_exception_data("RawPrescription", [])
 
-        parsed = RawPrescription.model_validate_json(_strip_json_fences(content))
+        cleaned_content = _strip_json_fences(content)
+        parsed = RawPrescription.model_validate(json.loads(cleaned_content))
         self._set_last_meta("github_models", self.model)
         logger.info("GitHub Models extraction succeeded with model_used=%s (%d meds)", self.model, len(parsed.medicines))
         return ExtractionResult(

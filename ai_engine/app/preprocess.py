@@ -154,3 +154,63 @@ def prepare_enhanced_image(data: bytes) -> tuple[bytes, str]:
     img = _apply_clahe(img)
     img = _apply_unsharp_mask(img)
     return _encode_jpeg(img)
+
+
+def prepare_image_for_vision(
+    image_bytes: bytes,
+    mime_type: str = "image/jpeg",
+    max_dimension: int = 1280,
+    jpeg_quality: int = 85,
+) -> tuple[bytes, str]:
+    """
+    Deterministic pre-vision image compression & normalization:
+    - Passes through PDFs, empty payloads, or non-decodable/synthetic bytes untouched.
+    - Applies EXIF orientation, composites alpha onto white RGB, downscales > max_dimension
+      preserving aspect ratio, and encodes as optimized JPEG.
+    """
+    if mime_type == "application/pdf" or not image_bytes or is_pdf_bytes(image_bytes):
+        return image_bytes, mime_type
+
+    try:
+        with Image.open(io.BytesIO(image_bytes)) as opened:
+            orig_w, orig_h = opened.size
+            img = ImageOps.exif_transpose(opened)
+            was_converted = False
+
+            if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
+                rgba = img.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                img = bg
+                was_converted = True
+            elif img.mode != "RGB":
+                img = img.convert("RGB")
+                was_converted = True
+
+            was_resized = False
+            if max(img.size) > max_dimension:
+                resampling = getattr(Image, "Resampling", Image).LANCZOS
+                img.thumbnail((max_dimension, max_dimension), resampling)
+                was_resized = True
+
+            new_w, new_h = img.size
+            buf = io.BytesIO()
+            img.save(buf, format="JPEG", quality=jpeg_quality, optimize=True)
+            compressed_bytes = buf.getvalue()
+
+        if len(compressed_bytes) < len(image_bytes) or was_resized or was_converted or mime_type != "image/jpeg":
+            logger.info(
+                "Pre-vision image compressed: %.1f KB (%dx%d) -> %.1f KB (%dx%d, image/jpeg)",
+                len(image_bytes) / 1024.0,
+                orig_w,
+                orig_h,
+                len(compressed_bytes) / 1024.0,
+                new_w,
+                new_h,
+            )
+            return compressed_bytes, "image/jpeg"
+
+        return image_bytes, mime_type
+    except Exception as exc:
+        logger.debug("Pre-vision compression skipped (returning original bytes): %s", type(exc).__name__)
+        return image_bytes, mime_type

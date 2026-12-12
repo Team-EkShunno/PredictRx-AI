@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable, List, Optional, Tuple
 
 from .extractor import ExtractionResult, Extractor, MockExtractor, get_extractor
-from .preprocess import prepare_enhanced_image, prepare_image
+from .preprocess import prepare_enhanced_image, prepare_image, prepare_image_for_vision
 from .prompts import PROMPT_VERSION, build_grounding_correction_prompt
 from .schemas import RawMedicine, RawPrescription
 from .validator import get_top_dgda_candidates, resolve_generic_with_source, validate_prescription
@@ -299,13 +299,15 @@ def analyze_prescription_image(
     t0 = time.perf_counter()
     extractor = extractor or get_extractor()
     img, mt = prepare_image(image)
+    img, mt = prepare_image_for_vision(img, mt)
 
     enhanced_cache: Optional[Tuple[bytes, str]] = None
 
     def _get_enhanced() -> Tuple[bytes, str]:
         nonlocal enhanced_cache
         if enhanced_cache is None:
-            enhanced_cache = prepare_enhanced_image(image)
+            enh_bytes, enh_mt = prepare_enhanced_image(image)
+            enhanced_cache = prepare_image_for_vision(enh_bytes, enh_mt)
         return enhanced_cache
 
     adaptive_triggered = False
