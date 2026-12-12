@@ -15,7 +15,7 @@ export interface ProvenanceMedicine {
   syntax_valid: boolean;
   issues?: ProvenanceIssue[];
   confidence?: number;
-  bbox?: [number, number, number, number] | number[] | null;
+  bbox?: [number, number, number, number] | number[] | { x: number; y: number; width: number; height: number } | null;
 }
 
 interface PrescriptionProvenanceViewerProps {
@@ -25,10 +25,26 @@ interface PrescriptionProvenanceViewerProps {
   onSelectMedicine: (index: number | null) => void;
 }
 
-function isValidBbox(bbox: unknown): bbox is [number, number, number, number] {
-  if (!Array.isArray(bbox) || bbox.length !== 4) return false;
+function normalizeBbox(bbox: unknown): [number, number, number, number] | null {
+  if (bbox && typeof bbox === 'object' && !Array.isArray(bbox)) {
+    const obj = bbox as Record<string, unknown>;
+    if (
+      typeof obj.x === 'number' &&
+      typeof obj.y === 'number' &&
+      typeof obj.width === 'number' &&
+      typeof obj.height === 'number'
+    ) {
+      const ymin = Math.max(0, Math.min(1000, obj.y * 1000));
+      const xmin = Math.max(0, Math.min(1000, obj.x * 1000));
+      const ymax = Math.max(0, Math.min(1000, (obj.y + obj.height) * 1000));
+      const xmax = Math.max(0, Math.min(1000, (obj.x + obj.width) * 1000));
+      return ymin < ymax && xmin < xmax ? [ymin, xmin, ymax, xmax] : null;
+    }
+    return null;
+  }
+  if (!Array.isArray(bbox) || bbox.length !== 4) return null;
   const [ymin, xmin, ymax, xmax] = bbox;
-  return (
+  if (
     typeof ymin === 'number' &&
     typeof xmin === 'number' &&
     typeof ymax === 'number' &&
@@ -39,7 +55,14 @@ function isValidBbox(bbox: unknown): bbox is [number, number, number, number] {
     xmax <= 1000 &&
     ymin < ymax &&
     xmin < xmax
-  );
+  ) {
+    return [ymin, xmin, ymax, xmax];
+  }
+  return null;
+}
+
+function isValidBbox(bbox: unknown): boolean {
+  return normalizeBbox(bbox) !== null;
 }
 
 function getSeverityTier(med: ProvenanceMedicine): 'CRITICAL' | 'WARNING' | 'SAFE' {
@@ -114,75 +137,79 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
       </div>
 
       {/* Image + Bounding Box Canvas */}
-      <div className="relative overflow-auto max-h-[520px] bg-slate-950/5 dark:bg-slate-950 flex justify-center p-3">
-        <div
-          className="relative inline-block origin-top transition-transform duration-200"
-          style={{ width: `${zoom * 100}%`, maxWidth: zoom === 1 ? '100%' : 'none' }}
-        >
+      <div className="relative overflow-auto max-h-[600px] bg-slate-950/5 dark:bg-slate-950 flex justify-center items-start p-3">
+        <div className="relative inline-block">
           <img
             src={imageUrl}
             alt="Prescription visual provenance"
-            className="block w-full h-auto rounded-md select-none"
+            className="block w-auto h-auto object-contain rounded-md select-none"
+            style={{
+              maxHeight: `${Math.round(540 * zoom)}px`,
+              maxWidth: zoom === 1 ? '100%' : 'none',
+            }}
           />
 
-          {showBoxes &&
-            medicines.map((med, idx) => {
-              if (!isValidBbox(med.bbox)) return null;
-              const [ymin, xmin, ymax, xmax] = med.bbox;
-              const tier = getSeverityTier(med);
-              const isSelected = selectedIndex === idx;
+          <div className="absolute inset-0 pointer-events-none">
+            {showBoxes &&
+              medicines.map((med, idx) => {
+                const coords = normalizeBbox(med.bbox);
+                if (!coords) return null;
+                const [ymin, xmin, ymax, xmax] = coords;
+                const tier = getSeverityTier(med);
+                const isSelected = selectedIndex === idx;
 
-              const colorClasses =
-                tier === 'CRITICAL'
-                  ? isSelected
-                    ? 'border-red-600 bg-red-500/25 ring-2 ring-red-500/70'
-                    : 'border-red-500 bg-red-500/15 hover:bg-red-500/25'
-                  : tier === 'WARNING'
-                  ? isSelected
-                    ? 'border-amber-500 bg-amber-400/25 ring-2 ring-amber-400/70'
-                    : 'border-amber-500/90 bg-amber-400/10 hover:bg-amber-400/20'
-                  : isSelected
-                  ? 'border-emerald-500 bg-emerald-400/25 ring-2 ring-emerald-400/70'
-                  : 'border-emerald-500/80 bg-emerald-400/10 hover:bg-emerald-400/20';
+                const colorClasses =
+                  tier === 'CRITICAL'
+                    ? isSelected
+                      ? 'border-red-600 bg-red-500/25 ring-2 ring-red-500/70'
+                      : 'border-red-500 bg-red-500/15 hover:bg-red-500/25'
+                    : tier === 'WARNING'
+                    ? isSelected
+                      ? 'border-amber-500 bg-amber-400/25 ring-2 ring-amber-400/70'
+                      : 'border-amber-500/90 bg-amber-400/10 hover:bg-amber-400/20'
+                    : isSelected
+                    ? 'border-emerald-500 bg-emerald-400/25 ring-2 ring-emerald-400/70'
+                    : 'border-emerald-500/80 bg-emerald-400/10 hover:bg-emerald-400/20';
 
-              const topIssue = (med.issues || []).find((i) => i.severity === 'CRITICAL') || med.issues?.[0];
+                const topIssue = (med.issues || []).find((i) => i.severity === 'CRITICAL') || med.issues?.[0];
 
-              return (
-                <button
-                  key={`${med.brand_name}-${idx}`}
-                  type="button"
-                  onClick={() => onSelectMedicine(isSelected ? null : idx)}
-                  style={{
-                    top: `${ymin / 10}%`,
-                    left: `${xmin / 10}%`,
-                    height: `${(ymax - ymin) / 10}%`,
-                    width: `${(xmax - xmin) / 10}%`,
-                  }}
-                  className={`absolute border-2 rounded-sm transition-all cursor-pointer focus:outline-none ${colorClasses} ${
-                    isSelected ? 'z-30' : 'z-10'
-                  } ${tier === 'CRITICAL' && isSelected ? 'animate-pulse' : ''}`}
-                  title={`${med.brand_name}${med.dosage_syntax ? ` (${med.dosage_syntax})` : ''}`}
-                >
-                  <span
-                    className={`absolute -top-5 left-0 px-1.5 py-0.5 text-[10px] font-semibold rounded shadow whitespace-nowrap pointer-events-none ${
-                      tier === 'CRITICAL'
-                        ? 'bg-red-600 text-white'
-                        : tier === 'WARNING'
-                        ? 'bg-amber-500 text-slate-950'
-                        : 'bg-emerald-600 text-white'
-                    }`}
+                return (
+                  <button
+                    key={`${med.brand_name}-${idx}`}
+                    type="button"
+                    onClick={() => onSelectMedicine(isSelected ? null : idx)}
+                    style={{
+                      top: `${ymin / 10}%`,
+                      left: `${xmin / 10}%`,
+                      height: `${(ymax - ymin) / 10}%`,
+                      width: `${(xmax - xmin) / 10}%`,
+                    }}
+                    className={`pointer-events-auto absolute border-2 rounded-sm transition-all cursor-pointer focus:outline-none ${colorClasses} ${
+                      isSelected ? 'z-30' : 'z-10'
+                    } ${tier === 'CRITICAL' && isSelected ? 'animate-pulse' : ''}`}
+                    title={`${med.brand_name}${med.dosage_syntax ? ` (${med.dosage_syntax})` : ''}`}
                   >
-                    #{idx + 1} {med.brand_name}
-                  </span>
-
-                  {isSelected && topIssue && (
-                    <span className="absolute left-0 top-full mt-1 px-2 py-1 text-[11px] font-medium rounded bg-slate-900 text-white shadow-lg max-w-[260px] text-left whitespace-normal pointer-events-none z-40">
-                      {topIssue.message}
+                    <span
+                      className={`absolute -top-5 left-0 px-1.5 py-0.5 text-[10px] font-semibold rounded shadow whitespace-nowrap pointer-events-none ${
+                        tier === 'CRITICAL'
+                          ? 'bg-red-600 text-white'
+                          : tier === 'WARNING'
+                          ? 'bg-amber-500 text-slate-950'
+                          : 'bg-emerald-600 text-white'
+                      }`}
+                    >
+                      #{idx + 1} {med.brand_name}
                     </span>
-                  )}
-                </button>
-              );
-            })}
+
+                    {isSelected && topIssue && (
+                      <span className="absolute left-0 top-full mt-1 px-2 py-1 text-[11px] font-medium rounded bg-slate-900 text-white shadow-lg max-w-[260px] text-left whitespace-normal pointer-events-none z-40">
+                        {topIssue.message}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+          </div>
         </div>
       </div>
 

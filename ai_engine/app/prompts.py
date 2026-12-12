@@ -33,12 +33,15 @@ EXTRACTION RULES:
 9. One entry per medicine line, in the order written. Include injections, syrups, drops, inhalers, creams.
 10. `confidence`: 0.95+ clear print, 0.8 readable handwriting, <0.6 guessing. `legibility`: whole-image quality 0-1.
     If the image is NOT a medical prescription, set `is_prescription=false` and `medicines=[]`.
-11. `bbox`: For each medicine line, return its normalized bounding box as `[ymin, xmin, ymax, xmax]`
-    on a 0-1000 integer scale tightly enclosing that medicine line (brand, strength, dosage, duration).
+11. `bbox` (or `box_2d`): For each medicine line, return its exact text-line bounding box as `[ymin, xmin, ymax, xmax]`
+    using integers from 0 to 1000 relative to the ENTIRE image (`0` = top/left edge, `1000` = bottom/right edge),
+    tightly wrapping ONLY that handwritten/printed medication line in the `Rx` section (brand, strength, dosage, duration) —
+    NEVER the doctor header, clinic letterhead, or patient info block at the top.
     Return null if the exact location cannot be determined."""
 
 USER_PROMPT = (
-    "Extract every medicine line (including its normalized [ymin, xmin, ymax, xmax] bounding box on a 0-1000 scale), "
+    "Extract every medicine line (including its exact `Rx` text-line bounding box [ymin, xmin, ymax, xmax] "
+    "as integers 0-1000 relative to the full image — NOT the top doctor header), "
     "patient demographics (name, age, gender, weight), vital signs (systolic_bp, diastolic_bp), "
     "on-paper lab values (creatinine_mg_dl, egfr, hba1c), documented allergies, "
     "and diagnosis/chief complaints (diagnosis_or_cc) from this prescription."

@@ -1,7 +1,7 @@
 """Data contracts for Layer 1 (Vision + Syntax Validator)."""
 from __future__ import annotations
 from typing import Any, List, Literal, Optional
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 # ---------- What the Vision LLM returns (raw, as-written on paper) ----------
@@ -21,15 +21,35 @@ class RawMedicine(BaseModel):
     confidence: float = Field(0.8, ge=0, le=1, description="Your confidence the line was read correctly")
     agreement: float = Field(1.0, ge=0, le=1, description="(internal) multi-pass voting agreement")
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_box_2d_alias(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("bbox") is None and data.get("box_2d") is not None:
+            data = dict(data)
+            data["bbox"] = data["box_2d"]
+        return data
+
     @field_validator("bbox", mode="before")
     @classmethod
     def _sanitize_bbox(cls, v: Any) -> Optional[List[int]]:
-        if v is None or not isinstance(v, (list, tuple)) or len(v) != 4:
+        if v is None:
+            return None
+        if isinstance(v, dict) and all(k in v for k in ("x", "y", "width", "height")):
+            try:
+                x, y, w, h = float(v["x"]), float(v["y"]), float(v["width"]), float(v["height"])
+                v = [y, x, y + h, x + w]
+            except (TypeError, ValueError):
+                return None
+        if not isinstance(v, (list, tuple)) or len(v) != 4:
             return None
         try:
-            coords = [max(0, min(1000, int(round(float(x))))) for x in v]
+            floats = [float(x) for x in v]
         except (TypeError, ValueError):
             return None
+        # Convert 0.0-1.0 normalized coordinates to 0-1000 integer scale if needed
+        if all(0.0 <= val <= 1.0 for val in floats) and any(0.0 < val < 1.0 for val in floats):
+            floats = [val * 1000.0 for val in floats]
+        coords = [max(0, min(1000, int(round(val)))) for val in floats]
         ymin, xmin, ymax, xmax = coords
         if ymin >= ymax or xmin >= xmax:
             return None
