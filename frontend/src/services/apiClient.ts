@@ -70,11 +70,25 @@ export function warmUpBackend(): void {
 }
 
 export async function checkBackendHealth(): Promise<{ online: boolean; message: string }> {
+  let isBn = false;
+  try {
+    isBn = (localStorage.getItem('predictrx_language') || 'en').startsWith('bn');
+  } catch {
+    isBn = false;
+  }
   try {
     const res = await axios.get(`${BASE_URL}/health`, { timeout: 3000 });
-    return { online: res.status === 200, message: 'Connected to FastAPI backend' };
+    return {
+      online: res.status === 200,
+      message: isBn ? 'FastAPI ব্যাকএন্ডের সাথে সংযুক্ত' : 'Connected to FastAPI backend',
+    };
   } catch (err: unknown) {
     const errMsg = err instanceof Error ? err.message : 'Backend unreachable';
-    return { online: false, message: `Backend offline (${errMsg}). Running in Safe Demo/Mock Adapter mode.` };
+    return {
+      online: false,
+      message: isBn
+        ? `ব্যাকএন্ড অফলাইন (${errMsg})। সেফ ডেমো/মক মোডে চলছে।`
+        : `Backend offline (${errMsg}). Running in Safe Demo/Mock Adapter mode.`,
+    };
   }
 }

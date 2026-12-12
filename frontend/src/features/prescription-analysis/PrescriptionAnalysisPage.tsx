@@ -295,7 +295,11 @@ export const PrescriptionAnalysisPage: React.FC = () => {
       try {
         const result = await fetchScenarioAnalysis(scenario.scenario_id);
         setAnalysisResult(result);
-        toast.success(`Executed Fast-Path Evaluation for ${scenario.title} (${result.meta.latency_ms}ms)`);
+        toast.success(
+          isBn
+            ? `${scenario.title}-এর জন্য দ্রুত মূল্যায়ন সম্পন্ন হয়েছে (${result.meta.latency_ms}ms)`
+            : `Executed Fast-Path Evaluation for ${scenario.title} (${result.meta.latency_ms}ms)`
+        );
       } catch {
         setAnalysisResult(scenario.analysis_result);
         toast.success(`Loaded pre-computed result for ${scenario.title}`);
@@ -560,7 +564,11 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
   const onSubmit = async (values: PatientFormValues) => {
     if (!file) {
-      toast.error('Please attach or drop a prescription image to analyze.');
+      toast.error(
+        isBn
+          ? 'বিশ্লেষণের জন্য অনুগ্রহ করে একটি প্রেসক্রিপশন ছবি বা PDF যুক্ত করুন।'
+          : 'Please attach or drop a prescription image to analyze.'
+      );
       return;
     }
 
@@ -1043,7 +1051,9 @@ export const PrescriptionAnalysisPage: React.FC = () => {
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-teal-950 dark:text-teal-200">
-                Pipeline Stage {currentStageIndex + 1} of {WORKFLOW_STAGES.length}:{' '}
+                {isBn
+                  ? `পাইপলাইন ধাপ ${currentStageIndex + 1} / ${WORKFLOW_STAGES.length}:`
+                  : `Pipeline Stage ${currentStageIndex + 1} of ${WORKFLOW_STAGES.length}:`}{' '}
                 <span className="text-primary">{WORKFLOW_STAGES[currentStageIndex]}</span>
               </span>
               <span className="text-xs font-mono text-muted-foreground">
@@ -1150,16 +1160,25 @@ export const PrescriptionAnalysisPage: React.FC = () => {
 
           {/* Action Bar for Clinician */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 rounded-xl border border-border bg-card">
-            <div className="flex items-center space-x-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <Badge variant="outline" className="font-mono text-xs">
                 {analysisResult.prescription_id}
               </Badge>
-              <span className="text-xs text-muted-foreground">
-                {isBn ? 'মূল্যায়িত:' : 'Evaluated:'} {new Date(analysisResult.timestamp).toLocaleTimeString()}{' '}
-                - {isBn ? 'ইঞ্জিন:' : 'Engine:'}{' '}
+              <Badge
+                variant="secondary"
+                className="text-[11px] font-medium bg-teal-50 text-teal-800 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800"
+                title={analysisResult.meta.ocr_engine}
+              >
+                {isBn ? 'ভিশন প্রোভেন্যান্স:' : 'Vision:'}{' '}
                 {isBn && analysisResult.meta.ocr_engine.includes('PredictRx Smart Offline Cache')
-                  ? 'প্রেডিক্ট-আরএক্স স্মার্ট অফলাইন ক্যাশ (ফেল-সেফ)'
+                  ? 'স্মার্ট অফলাইন ক্যাশ (ফেল-সেফ)'
                   : analysisResult.meta.ocr_engine}
+                {typeof analysisResult.meta.latency_ms === 'number' && analysisResult.meta.latency_ms > 0
+                  ? ` • ${analysisResult.meta.latency_ms}ms`
+                  : ''}
+              </Badge>
+              <span className="text-xs text-muted-foreground">
+                {isBn ? 'মূল্যায়িত:' : 'Evaluated:'} {new Date(analysisResult.timestamp).toLocaleTimeString()}
               </span>
             </div>
 

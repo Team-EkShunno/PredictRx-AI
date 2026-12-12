@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import threading
 from typing import Any, Dict, List, Optional
 from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile, status
@@ -133,7 +134,7 @@ async def analyze_prescription_endpoint(
             )
         if len(file_bytes) > settings.MAX_UPLOAD_SIZE_BYTES:
             raise HTTPException(
-                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
                 detail="Uploaded prescription file exceeds the 10 MB size limit.",
             )
         _validate_upload_magic_bytes(file_bytes)
@@ -681,6 +682,7 @@ class TTSRequest(BaseModel):
 
 
 _tts_cache: dict[str, bytes] = {}
+_tts_cache_lock = threading.Lock()
 
 
 def _synthesize_tts_bytes(clean_text: str, lang: str) -> bytes:
@@ -712,11 +714,13 @@ async def generate_tts_endpoint(payload: TTSRequest):
         # Avoid orphan hyphens being read as 'minus'
         clean_text = re.sub(r'\s*[-–]\s*', ' ', clean_text)
 
-        # 1. Check in-memory MD5 cache for sub-millisecond instant response
+        # 1. Check in-memory MD5 cache for sub-millisecond instant response (thread-safe)
         cache_key = hashlib.md5(f"{lang}:{clean_text}".encode("utf-8")).hexdigest()
-        if cache_key in _tts_cache:
+        with _tts_cache_lock:
+            cached_audio = _tts_cache.get(cache_key)
+        if cached_audio is not None:
             return Response(
-                content=_tts_cache[cache_key],
+                content=cached_audio,
                 media_type="audio/mpeg",
                 headers={"X-TTS-Cache": "HIT", "Cache-Control": "public, max-age=86400"},
             )
@@ -731,10 +735,11 @@ async def generate_tts_endpoint(payload: TTSRequest):
             logger.warning("TTS generation timed out (lang=%s, chars=%d)", lang, len(clean_text))
             raise HTTPException(status_code=504, detail="TTS generation timed out.")
 
-        # Cache in memory (keep last 120 audio snippets)
-        if len(_tts_cache) > 120:
-            _tts_cache.pop(next(iter(_tts_cache)))
-        _tts_cache[cache_key] = audio_bytes
+        # Cache in memory (keep last 120 audio snippets, thread-safe)
+        with _tts_cache_lock:
+            if len(_tts_cache) > 120:
+                _tts_cache.pop(next(iter(_tts_cache)))
+            _tts_cache[cache_key] = audio_bytes
 
         return Response(
             content=audio_bytes,

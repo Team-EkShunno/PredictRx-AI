@@ -88,7 +88,7 @@ class ValidationError(PredictRxException):
         super().__init__(
             message=message,
             code="VALIDATION_ERROR",
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             details=details,
         )
 
@@ -150,7 +150,7 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     main_msg = translator.translate("common.validation_failed", lang=lang)
     logger.warning(f"Request validation failure on {request.method} {request.url.path}: {details}")
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
         content={
             "success": False,
             "message": main_msg,

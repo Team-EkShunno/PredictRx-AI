@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import difflib
 import logging
+import os
 import re
 import time
 from collections import Counter
@@ -21,6 +22,17 @@ FIELDS = ["form", "strength", "generic_name_guess", "dosage_raw", "timing_raw", 
 ADAPTIVE_LEGIBILITY_THRESHOLD = 0.72
 ADAPTIVE_CONFIDENCE_THRESHOLD = 0.75
 GROUNDING_CONFIDENCE_THRESHOLD = 0.60
+DEFAULT_VISION_TOTAL_BUDGET_SECONDS = 55.0
+
+
+def _get_total_budget_seconds() -> float:
+    raw = os.getenv("VISION_TOTAL_BUDGET_SECONDS")
+    if raw:
+        try:
+            return max(5.0, float(raw))
+        except ValueError:
+            pass
+    return DEFAULT_VISION_TOTAL_BUDGET_SECONDS
 
 
 def _norm(s: str) -> str:
@@ -297,6 +309,7 @@ def analyze_prescription_image(
       any medicine is not DGDA-verified or has confidence < 0.75.
     """
     t0 = time.perf_counter()
+    budget_seconds = _get_total_budget_seconds()
     extractor = extractor or get_extractor()
     img, mt = prepare_image(image)
     img, mt = prepare_image_for_vision(img, mt)
@@ -332,38 +345,60 @@ def analyze_prescription_image(
     else:
         pass1_res = _call_extract_with_meta(extractor, img, mt, temperature=0.0, prefer_diverse=False)
         results = [pass1_res]
-        if adaptive and not isinstance(extractor, MockExtractor) and _needs_adaptive_revote(pass1_res.prescription):
-            adaptive_triggered = True
-            multiview_used = True
-            enhanced_img, enhanced_mt = _get_enhanced()
-            logger.info(
-                "Adaptive multi-view voting triggered (legibility=%.2f, meds=%d); running 2 enhanced passes.",
-                pass1_res.prescription.legibility,
-                len(pass1_res.prescription.medicines),
-            )
-            secondary_configs = [
-                (enhanced_img, enhanced_mt, 0.2, False),
-                (enhanced_img, enhanced_mt, 0.3, True),
-            ]
-            try:
-                with ThreadPoolExecutor(max_workers=2) as ex:
-                    extra_futures = [
-                        ex.submit(_call_extract_with_meta, extractor, p_img, p_mt, temp, None, diverse)
-                        for p_img, p_mt, temp, diverse in secondary_configs
-                    ]
-                    for fut in extra_futures:
-                        try:
-                            results.append(fut.result())
-                        except Exception as exc:
-                            logger.warning("Adaptive secondary pass failed gracefully: %s", type(exc).__name__)
-            except Exception as exc:
-                logger.warning("Adaptive pass pool failed gracefully: %s", type(exc).__name__)
+        elapsed_after_pass1 = time.perf_counter() - t0
+        if (
+            adaptive
+            and not isinstance(extractor, MockExtractor)
+            and _needs_adaptive_revote(pass1_res.prescription)
+        ):
+            if elapsed_after_pass1 >= budget_seconds * 0.7:
+                logger.warning(
+                    "Skipping adaptive multi-view passes: elapsed %.1fs near total budget %.1fs.",
+                    elapsed_after_pass1,
+                    budget_seconds,
+                )
+            else:
+                adaptive_triggered = True
+                multiview_used = True
+                enhanced_img, enhanced_mt = _get_enhanced()
+                logger.info(
+                    "Adaptive multi-view voting triggered (legibility=%.2f, meds=%d); running 2 enhanced passes.",
+                    pass1_res.prescription.legibility,
+                    len(pass1_res.prescription.medicines),
+                )
+                secondary_configs = [
+                    (enhanced_img, enhanced_mt, 0.2, False),
+                    (enhanced_img, enhanced_mt, 0.3, True),
+                ]
+                try:
+                    with ThreadPoolExecutor(max_workers=2) as ex:
+                        extra_futures = [
+                            ex.submit(_call_extract_with_meta, extractor, p_img, p_mt, temp, None, diverse)
+                            for p_img, p_mt, temp, diverse in secondary_configs
+                        ]
+                        remaining = max(1.0, budget_seconds - (time.perf_counter() - t0))
+                        for fut in extra_futures:
+                            try:
+                                results.append(fut.result(timeout=remaining))
+                            except Exception as exc:
+                                logger.warning("Adaptive secondary pass skipped/failed gracefully: %s", type(exc).__name__)
+                except Exception as exc:
+                    logger.warning("Adaptive pass pool failed gracefully: %s", type(exc).__name__)
 
     runs = [r.prescription for r in results]
     raw = vote_runs(runs)
-    raw, grounding_triggered, grounding_items = _run_dgda_grounding_loop(
-        raw, _get_enhanced, extractor
-    )
+    elapsed_before_grounding = time.perf_counter() - t0
+    if elapsed_before_grounding >= budget_seconds * 0.85:
+        logger.warning(
+            "Skipping Stage-2 DGDA grounding loop: elapsed %.1fs near total budget %.1fs.",
+            elapsed_before_grounding,
+            budget_seconds,
+        )
+        grounding_triggered, grounding_items = False, []
+    else:
+        raw, grounding_triggered, grounding_items = _run_dgda_grounding_loop(
+            raw, _get_enhanced, extractor
+        )
 
     result = validate_prescription(raw, patient_context)
     provider_used = results[-1].provider if results else getattr(extractor, "last_provider_used", "vision-llm")

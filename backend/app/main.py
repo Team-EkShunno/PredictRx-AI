@@ -36,14 +36,25 @@ async def lifespan(app: FastAPI):
             raise RuntimeError(msg)
         logger.critical(msg)
 
-    # Sync Vision LLM configuration to os.environ for ai_engine
+    # Sync Vision LLM configuration to os.environ for ai_engine (never override already-set env vars)
     import os
-    if settings.GEMINI_API_KEY and not os.getenv("GEMINI_API_KEY"):
-        os.environ["GEMINI_API_KEY"] = settings.GEMINI_API_KEY
-    if settings.ANTHROPIC_API_KEY and not os.getenv("ANTHROPIC_API_KEY"):
-        os.environ["ANTHROPIC_API_KEY"] = settings.ANTHROPIC_API_KEY
-    if settings.LLM_PROVIDER and not os.getenv("LLM_PROVIDER"):
-        os.environ["LLM_PROVIDER"] = settings.LLM_PROVIDER
+    _vision_env_pairs = {
+        "GEMINI_API_KEY": settings.GEMINI_API_KEY,
+        "GEMINI_MODEL": settings.GEMINI_MODEL,
+        "GEMINI_FALLBACK_MODEL": settings.GEMINI_FALLBACK_MODEL,
+        "GITHUB_MODELS_TOKEN": settings.GITHUB_MODELS_TOKEN,
+        "GITHUB_MODELS_MODEL": settings.GITHUB_MODELS_MODEL,
+        "GITHUB_MODELS_FALLBACK_MODEL": settings.GITHUB_MODELS_FALLBACK_MODEL,
+        "GITHUB_MODELS_ENDPOINT": settings.GITHUB_MODELS_ENDPOINT,
+        "VISION_TIER_TIMEOUT_SECONDS": str(settings.VISION_TIER_TIMEOUT_SECONDS)
+        if settings.VISION_TIER_TIMEOUT_SECONDS is not None
+        else None,
+        "ANTHROPIC_API_KEY": settings.ANTHROPIC_API_KEY,
+        "LLM_PROVIDER": settings.LLM_PROVIDER,
+    }
+    for _env_key, _env_val in _vision_env_pairs.items():
+        if _env_val and not os.getenv(_env_key):
+            os.environ[_env_key] = str(_env_val)
 
     # Idempotent DGDA catalog sync so new seed drugs are available automatically
     try:

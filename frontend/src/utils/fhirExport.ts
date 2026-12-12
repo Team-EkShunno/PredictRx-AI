@@ -57,10 +57,21 @@ export function buildFhirR4Bundle(result: PrescriptionAnalysisResult) {
     const dosage: Record<string, unknown> = {
       text: [med.dosage_syntax || 'As directed', med.timing || ''].filter(Boolean).join(' '),
     };
-    if (med.frequency_per_day) {
-      dosage.timing = {
-        repeat: { frequency: med.frequency_per_day, period: 1, periodUnit: 'd' },
-      };
+    if (med.frequency_per_day && med.frequency_per_day > 0) {
+      const freq = med.frequency_per_day;
+      if (Number.isInteger(freq)) {
+        dosage.timing = {
+          repeat: { frequency: freq, period: 1, periodUnit: 'd' },
+        };
+      } else if (Math.abs(freq * 2 - Math.round(freq * 2)) < 1e-6) {
+        dosage.timing = {
+          repeat: { frequency: Math.max(1, Math.round(freq * 2)), period: 2, periodUnit: 'd' },
+        };
+      } else {
+        dosage.timing = {
+          repeat: { frequency: Math.max(1, Math.round(freq)), period: 1, periodUnit: 'd' },
+        };
+      }
     }
 
     const medResource: Record<string, unknown> = {
