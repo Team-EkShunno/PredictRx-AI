@@ -16,11 +16,11 @@ import { Badge } from '@/components/ui/badge';
 import { HelpCircle, AlertTriangle, ShieldCheck } from 'lucide-react';
 
 import {
-  translateFeatureName,
-  translateClinicalExplanation,
-  translateCategoryName,
-  translateObservedValue,
-} from '@/utils/clinicalTranslations';
+  localizeObservedValue,
+  localizeShapCategory,
+  localizeShapDescription,
+  localizeShapFeatureName,
+} from '@/utils/clinicalLocalization';
 
 interface ShapChartProps {
   features: ShapContribution[];
@@ -52,14 +52,15 @@ export const ShapWaterfallChart: React.FC<ShapChartProps> = ({ features, isDemo 
   // Sort descending by magnitude of impact
   const sortedData = [...displayFeatures].sort((a, b) => Math.abs(b.impact_score) - Math.abs(a.impact_score));
 
+  const lang = i18n.language;
   const chartData = sortedData.map((f) => ({
-    name: translateFeatureName(f.feature, isBn),
+    name: localizeShapFeatureName(f.feature, lang),
     originalName: f.feature,
     score: Number((f.impact_score * 100).toFixed(1)),
-    category: translateCategoryName(f.category, isBn),
+    category: localizeShapCategory(f.category, lang),
     rawScore: f.impact_score,
-    explanation: translateClinicalExplanation(f.clinical_explanation, isBn),
-    value: translateObservedValue(f.value, isBn),
+    explanation: localizeShapDescription(f.clinical_explanation, lang),
+    value: localizeObservedValue(f.value, lang),
   }));
 
   return (
@@ -194,7 +195,7 @@ export const ShapWaterfallChart: React.FC<ShapChartProps> = ({ features, isDemo 
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="font-semibold text-xs text-foreground">{translateFeatureName(f.feature, isBn)}</span>
+                    <span className="font-semibold text-xs text-foreground">{localizeShapFeatureName(f.feature, lang)}</span>
                     <Badge
                       variant={f.impact_score > 0 ? 'critical' : 'success'}
                       className="text-[10px] font-mono"
@@ -205,12 +206,12 @@ export const ShapWaterfallChart: React.FC<ShapChartProps> = ({ features, isDemo 
                     </Badge>
                   </div>
                   <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">
-                    {translateClinicalExplanation(f.clinical_explanation, isBn)}
+                    {localizeShapDescription(f.clinical_explanation, lang)}
                   </p>
                 </div>
                 <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-between text-[10px] text-muted-foreground">
-                  <span>{t('results.shap.category', 'Category:')} {translateCategoryName(f.category, isBn)}</span>
-                  <span>{t('results.shap.observed', 'Observed:')} <strong className="text-foreground">{translateObservedValue(f.value, isBn)}</strong></span>
+                  <span>{t('results.shap.category', 'Category:')} {localizeShapCategory(f.category, lang)}</span>
+                  <span>{t('results.shap.observed', 'Observed:')} <strong className="text-foreground">{localizeObservedValue(f.value, lang)}</strong></span>
                 </div>
               </div>
             ))}

@@ -49,13 +49,17 @@ import { downloadFhirR4Bundle } from '@/utils/fhirExport';
 import { PatientContext, PrescriptionAnalysisResult } from '@/types';
 import { MEDICAL_SAFETY_DISCLAIMER, GOLDEN_DEMO_SCENARIOS, GoldenDemoScenario, DEMO_PATIENTS_LIST } from '@/constants';
 import {
-  translateIssueCode,
-  translateIssueMessage,
   translateFormText,
   translateTimingText,
   CLINICAL_INTERACTIONS_MAP_BN,
   CLINICAL_ALTERNATIVES_MAP_BN,
 } from '@/utils/clinicalTranslations';
+import {
+  localizeAlertCode,
+  localizeClinicalMessage,
+  localizeMedicationCount,
+  localizeSeverity,
+} from '@/utils/clinicalLocalization';
 import { toast } from 'sonner';
 
 // Validation schema for patient context form
@@ -1099,13 +1103,13 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                           : (isBn ? 'প্রেসক্রিপশন সতর্কতা' : 'Prescription Alert')}
                       </span>
                       <Badge variant="outline" className="text-[10px] font-mono uppercase ml-2">
-                        {alert.severity}
+                        {localizeSeverity(alert.severity, i18n.language)}
                       </Badge>
                     </AlertTitle>
                     <AlertDescription className="text-xs mt-1.5 leading-relaxed">
                       {alert.code === 'AI_API_KEY_INVALID' && isBn
                         ? 'আপনার দেওয়া Google Gemini API Key কার্যকর হচ্ছে না বা মেয়াদোত্তীর্ণ (401 Unauthorized)। অনুগ্রহ করে .env ফাইলে একটি সচল এপিআই কী যুক্ত করে ব্যাকএন্ড রিস্টার্ট করুন। ডেমো স্যাম্পল টেস্ট করতে ওপরের "নমুনা কেস দেখুন" বাটনে ক্লিক করুন।'
-                        : alert.message}
+                        : localizeClinicalMessage(alert.message, i18n.language)}
                     </AlertDescription>
                   </Alert>
                 );
@@ -1130,7 +1134,9 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                       ? 'গুরুতর সতর্কতা: ভাইরাল জ্বরে আক্রান্ত শিশুর ক্ষেত্রে অ্যাসপিরিন সেবনে প্রাণঘাতী রে সিন্ড্রোমের মারাত্মক ঝুঁকি রয়েছে। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
                       : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('rolac') || m.brand_name.toLowerCase().includes('ketorolac') || m.generic_name?.toLowerCase().includes('ketorolac'))
                       ? 'কিটোরোলাক (Rolac 10) ১৪ দিনের মেয়াদ সর্বোচ্চ সুরক্ষা সীমা অতিক্রম করেছে এবং রোগীর সিকেডি স্টেজ ৩ (eGFR 34.5)-এর ক্ষেত্রে সম্পূর্ণ নিষিদ্ধ। একই সাথে ওলমেসারটান সেবনে তীব্র কিডনি ক্ষতির (AKI) ঝুঁকি বাড়িয়ে দেয়। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
-                      : (analysisResult.clinical_risk?.calibrated_probability_note || 'প্রেসক্রিপশনে ঝুঁকিপূর্ণ ওষুধের সংমিশ্রণ পাওয়া গেছে। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা প্রয়োজন।'))
+                      : analysisResult.clinical_risk?.calibrated_probability_note
+                        ? localizeClinicalMessage(analysisResult.clinical_risk.calibrated_probability_note, i18n.language)
+                        : 'প্রেসক্রিপশনে ঝুঁকিপূর্ণ ওষুধের সংমিশ্রণ পাওয়া গেছে। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা প্রয়োজন।')
                   : (analysisResult.prescription_id?.includes('TRIPLE')
                       ? 'Triple Whammy detected: Concomitant ACEi/ARB + Diuretic + NSAID creates high risk of acute kidney injury.'
                       : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('aspirin') || m.brand_name.toLowerCase().includes('ecospirin'))
@@ -1282,7 +1288,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge variant="outline">
-                        {analysisResult.extracted_prescription.length} Medications
+                        {localizeMedicationCount(analysisResult.extracted_prescription.length, i18n.language)}
                       </Badge>
                       {analysisResult.extracted_prescription.length > 0 && (
                         isEditingMeds ? (
@@ -1489,8 +1495,8 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                                             : 'bg-amber-100 dark:bg-amber-950/60 text-amber-900 dark:text-amber-200'
                                         }`}
                                       >
-                                        <strong className="block font-semibold">{translateIssueCode(issue.code, isBn)}:</strong>
-                                        <span>{translateIssueMessage(issue.message, isBn)}</span>
+                                        <strong className="block font-semibold">{localizeAlertCode(issue.code, i18n.language)}:</strong>
+                                        <span>{localizeClinicalMessage(issue.message, i18n.language)}</span>
                                       </div>
                                     ))
                                   )}
