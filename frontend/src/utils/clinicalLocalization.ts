@@ -99,13 +99,30 @@ export function localizeClinicalMessage(message: string, lang?: string): string 
     return `গুরুতর ক্লিনিক্যাল নিষেধাজ্ঞা শনাক্ত হয়েছে: ${localizeClinicalMessage(critMatch[1], lang)}`;
   }
 
-  // Pediatric weight overdose template
-  const pedOverdose = trimmed.match(
-    /^Pediatric\s+(.+?)\s+overdose:\s*([\d.]+)\s*mg\/day\s+exceeds\s+weight-based\s+ceiling\s+of\s+([\d.]+)\s*mg\/day\s*\(([\d.]+)\s*mg\/kg\/day\s+for\s+([\d.]+)\s*kg\)\.?$/i
-  );
+  // Pediatric weight overdose template (supports embedded or standalone)
+  const pedOverdoseRe =
+    /Pediatric\s+(.+?)\s+overdose:\s*([\d.]+)\s*mg\/day\s+exceeds\s+weight-based\s+ceiling\s+of\s+([\d.]+)\s*mg\/day\s*\(([\d.]+)\s*mg\/kg\/day\s+for\s+([\d.]+)\s*kg\)\.?/i;
+  const pedOverdose = trimmed.match(pedOverdoseRe);
   if (pedOverdose) {
-    const [, drug, actual, ceiling, perKg, weight] = pedOverdose;
-    return `শিশুর ${drug} অতিরিক্ত ডোজ: দৈনিক ${actual} mg/day ওজনভিত্তিক সর্বোচ্চ সীমা ${ceiling} mg/day অতিক্রম করেছে (${weight} kg ওজনের জন্য ${perKg} mg/kg/day)।`;
+    const [fullMatch, drug, actual, ceiling, perKg, weight] = pedOverdose;
+    const translatedPed = `শিশুর ${drug} অতিরিক্ত ডোজ: দৈনিক ${actual} mg/day ওজনভিত্তিক সর্বোচ্চ সীমা ${ceiling} mg/day অতিক্রম করেছে (${weight} kg ওজনের জন্য ${perKg} mg/kg/day)।`;
+    if (fullMatch.length === trimmed.length) {
+      return translatedPed;
+    }
+    return trimmed.replace(fullMatch, translatedPed);
+  }
+
+  // Leading drug prefix: "<Brand>: <rest>" or "<Brand> (<Generic>): <rest>"
+  const drugPrefixMatch = trimmed.match(/^([^:]+?):\s*(.+)$/);
+  if (drugPrefixMatch) {
+    const [, prefix, rest] = drugPrefixMatch;
+    // Avoid infinite recursion if prefix is already a translated label or URL
+    if (!/^https?$/i.test(prefix.trim()) && rest.trim() !== trimmed) {
+      const localizedRest = localizeClinicalMessage(rest, lang);
+      if (localizedRest !== rest) {
+        return `${prefix}: ${localizedRest}`;
+      }
+    }
   }
 
   // Duration exceeds max template

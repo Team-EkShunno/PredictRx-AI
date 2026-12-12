@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { AlertTriangle, CheckCircle2, Crosshair, Eye, EyeOff, ZoomIn, ZoomOut } from 'lucide-react';
 
 export interface ProvenanceIssue {
@@ -78,8 +79,12 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
   selectedIndex,
   onSelectMedicine,
 }) => {
+  const { i18n } = useTranslation();
+  const isBn = Boolean(i18n.language && i18n.language.toLowerCase().startsWith('bn'));
   const [showBoxes, setShowBoxes] = useState(true);
   const [zoom, setZoom] = useState<number>(1);
+
+  const toBnDigits = (n: number) => String(n).replace(/\d/g, (d) => '০১২৩৪৫৬৭৮৯'[Number(d)] ?? d);
 
   const localizedCount = medicines.filter((m) => isValidBbox(m.bbox)).length;
   const selectedMed = selectedIndex !== null ? medicines[selectedIndex] : null;
@@ -95,10 +100,12 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
         <div className="flex items-center gap-2">
           <Crosshair className="w-4 h-4 text-teal-600 dark:text-teal-400" />
           <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-            Visual Provenance (Click-to-Verify)
+            {isBn ? 'ভিজ্যুয়াল যাচাইকরণ (ক্লিক করে মিলিয়ে নিন)' : 'Visual Provenance (Click-to-Verify)'}
           </span>
           <span className="text-xs px-2 py-0.5 rounded-full bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 font-medium">
-            {localizedCount}/{medicines.length} mapped
+            {isBn
+              ? `${toBnDigits(localizedCount)}/${toBnDigits(medicines.length)} টি চিহ্নিত`
+              : `${localizedCount}/${medicines.length} mapped`}
           </span>
         </div>
 
@@ -108,7 +115,7 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
             onClick={() => setZoom((z) => Math.max(1, Number((z - 0.5).toFixed(1))))}
             disabled={zoom <= 1}
             className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
-            title="Zoom Out"
+            title={isBn ? 'জুম আউট' : 'Zoom Out'}
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -120,7 +127,7 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
             onClick={() => setZoom((z) => Math.min(2.5, Number((z + 0.5).toFixed(1))))}
             disabled={zoom >= 2.5}
             className="p-1.5 rounded-md border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40"
-            title="Zoom In"
+            title={isBn ? 'জুম ইন' : 'Zoom In'}
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
@@ -131,7 +138,7 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
             className="ml-1 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700"
           >
             {showBoxes ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-            {showBoxes ? 'Hide Boxes' : 'Show Boxes'}
+            {showBoxes ? (isBn ? 'বক্স লুকান' : 'Hide Boxes') : (isBn ? 'বক্স দেখান' : 'Show Boxes')}
           </button>
         </div>
       </div>
@@ -232,7 +239,11 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
                   ? 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100'
                   : 'bg-slate-100 dark:bg-slate-800/40 text-slate-400 border-slate-200 dark:border-slate-800 cursor-not-allowed'
               }`}
-              title={hasBox ? 'Click to highlight on prescription image' : 'No bounding box returned for this line'}
+              title={
+                hasBox
+                  ? (isBn ? 'প্রেসক্রিপশনের ছবিতে হাইলাইট করতে ক্লিক করুন' : 'Click to highlight on prescription image')
+                  : (isBn ? 'এই লাইনের জন্য কোনো বাউন্ডিং বক্স পাওয়া যায়নি' : 'No bounding box returned for this line')
+              }
             >
               {tier === 'CRITICAL' ? (
                 <AlertTriangle className="w-3 h-3 text-red-500" />
@@ -251,7 +262,7 @@ export const PrescriptionProvenanceViewer: React.FC<PrescriptionProvenanceViewer
             onClick={() => onSelectMedicine(null)}
             className="ml-auto text-xs text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline"
           >
-            Clear highlight
+            {isBn ? 'হাইলাইট মুছুন' : 'Clear highlight'}
           </button>
         )}
       </div>
