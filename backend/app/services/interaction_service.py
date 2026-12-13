@@ -1,6 +1,7 @@
 """Drug interaction evaluation service with Triple Whammy and Deterministic Clinical Guardrails."""
 
 from typing import List, Optional, Set, Tuple
+import re
 from sqlalchemy.orm import Session
 
 from app.core.logging import get_logger
@@ -117,8 +118,10 @@ class InteractionService:
                     mech_text = match.mechanism
                     rec_text = match.management_recommendation
                     if "esomeprazole" in (g1, g2) and "esomeprazole" not in mech_text.lower():
-                        mech_text = mech_text.replace("Omeprazole", "Esomeprazole").replace("omeprazole", "esomeprazole")
-                        rec_text = rec_text.replace("Omeprazole", "Esomeprazole").replace("omeprazole", "esomeprazole")
+                        mech_text = re.sub(r"\bOmeprazole\b", "Esomeprazole", mech_text)
+                        mech_text = re.sub(r"\bomeprazole\b", "esomeprazole", mech_text)
+                        rec_text = re.sub(r"\bOmeprazole\b", "Esomeprazole", rec_text)
+                        rec_text = re.sub(r"\bomeprazole\b", "esomeprazole", rec_text)
                     results.append(
                         DrugInteractionSchema(
                             id=str(match.id),
@@ -199,9 +202,9 @@ class InteractionService:
                 management_protocol="Emergency Electrolyte & ECG Monitoring",
             )
 
-        # B. Anticoagulant + NSAID / Antiplatelet (CRITICAL)
-        if (_matches(g1, ANTICOAGULANT_GENERICS) and (_matches(g2, NSAID_GENERICS) or _matches(g2, ANTIPLATELET_GENERICS))) or \
-           (_matches(g2, ANTICOAGULANT_GENERICS) and (_matches(g1, NSAID_GENERICS) or _matches(g1, ANTIPLATELET_GENERICS))):
+        # B1. Anticoagulant + NSAID (CRITICAL)
+        if (_matches(g1, ANTICOAGULANT_GENERICS) and _matches(g2, NSAID_GENERICS)) or \
+           (_matches(g2, ANTICOAGULANT_GENERICS) and _matches(g1, NSAID_GENERICS)):
             return DrugInteractionSchema(
                 id=f"GUARD-ANTICOAG-BLEED-{abs(hash(g1+g2)) % 10000}",
                 drug_a=g1.title(),
@@ -210,8 +213,23 @@ class InteractionService:
                 mechanism="Synergistic inhibition of clotting factor synthesis/thrombin and platelet aggregation, coupled with direct NSAID-induced gastric mucosal injury.",
                 clinical_significance="Catastrophic gastrointestinal hemorrhage and life-threatening systemic bleeding complications.",
                 evidence_source="CHEST Guidelines on Antithrombotic Therapy / BNF 86",
-                recommended_action="Strictly avoid systemic NSAIDs with anticoagulants. Substitute with Paracetamol or topical therapy. Require PPI gastroprotection if antiplatelet co-prescribed.",
+                recommended_action="Strictly avoid systemic NSAIDs with anticoagulants. Substitute with Paracetamol or topical therapy.",
                 management_protocol="Urgent Hemostatic Review Required",
+            )
+
+        # B2. Anticoagulant + Antiplatelet (CRITICAL - Dual Antithrombotic Bleeding)
+        if (_matches(g1, ANTICOAGULANT_GENERICS) and _matches(g2, ANTIPLATELET_GENERICS)) or \
+           (_matches(g2, ANTICOAGULANT_GENERICS) and _matches(g1, ANTIPLATELET_GENERICS)):
+            return DrugInteractionSchema(
+                id=f"GUARD-ANTICOAG-ANTIPLATELET-{abs(hash(g1+g2)) % 10000}",
+                drug_a=g1.title(),
+                drug_b=g2.title(),
+                severity="CRITICAL",
+                mechanism="Dual antithrombotic hemostasis blockade: concurrent inhibition of coagulation factor synthesis/thrombin and platelet aggregation.",
+                clinical_significance="Severe major hemorrhage and upper gastrointestinal bleeding risk; requires strict clinical justification.",
+                evidence_source="CHEST / ESC Antithrombotic Guidelines / BNF 86",
+                recommended_action="Avoid dual anticoagulant + antiplatelet therapy unless clearly indicated by cardiology/hematology; monitor INR closely and add PPI gastroprotection.",
+                management_protocol="INR & Gastroprotection Monitoring",
             )
 
         # C. Beta-blocker + Non-DHP CCB (Verapamil / Diltiazem) (CRITICAL)

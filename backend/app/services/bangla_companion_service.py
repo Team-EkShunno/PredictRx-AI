@@ -111,7 +111,19 @@ class BanglaCompanionService:
                     break
 
             dosage_str = DOSE_TO_BANGLA.get(med.dosage_syntax or "", f"ডাক্তারের নিয়ম অনুযায়ী ({med.dosage_syntax or 'নিয়মিত'})")
-            timing_str = "খাবার পরে ভরা পেটে খাবেন" if "after" in (med.timing or "").lower() else "খাবারের ২০ থেকে ৩০ মিনিট আগে খাবেন"
+            t_low = (med.timing or "").lower()
+            if "after" in t_low or "p/c" in t_low or "pc" in t_low:
+                timing_str = "খাবার পরে ভরা পেটে খাবেন"
+            elif "before" in t_low or "empty" in t_low or "a/c" in t_low or "ac" in t_low:
+                timing_str = "খাবারের ২০ থেকে ৩০ মিনিট আগে খাবেন"
+            elif "morning" in t_low:
+                timing_str = "সকালে খাবেন"
+            elif "bed" in t_low or "night" in t_low or "hs" in t_low:
+                timing_str = "রাতে ঘুমানোর আগে খাবেন"
+            elif "with" in t_low:
+                timing_str = "খাবারের সাথে খাবেন"
+            else:
+                timing_str = "ডাক্তারের পরামর্শ অনুযায়ী খাবেন"
 
             warnings: List[str] = []
             if "ketorolac" in gen_key:

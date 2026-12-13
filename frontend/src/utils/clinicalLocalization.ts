@@ -61,6 +61,17 @@ export function localizeAlertCode(code: string, lang?: string): string {
     GENERIC_UNRESOLVED: 'জেনেরিক নাম যাচাই প্রয়োজন',
     LLM_GUESSED_GENERIC: 'AI অনুমানকৃত জেনেরিক (যাচাই করুন)',
     PEDIATRIC_WEIGHT_OVERDOSE: 'শিশুর ওজন অনুযায়ী অতিরিক্ত ডোজ',
+    KETOROLAC_DURATION_EXCEEDED: 'কিটোরোলাকের সর্বোচ্চ মেয়াদ অতিক্রান্ত',
+    ELDERLY_CAUTION: 'বয়স্ক রোগীর সতর্কতা',
+    RENAL_NSAID_AKI_CONTRAINDICATION: 'কিডনি রোগে NSAID নিষেধাজ্ঞা',
+    RENAL_METFORMIN_CONTRAINDICATION: 'গুরুতর কিডনি রোগে Metformin নিষেধাজ্ঞা',
+    RENAL_DOSE_ADJUSTMENT: 'কিডনি রোগে ডোজ সমন্বয় প্রয়োজন',
+    ALLERGY_PENICILLIN_DIRECT: 'পেনিসিলিন অ্যালার্জি সতর্কতা',
+    ALLERGY_BETA_LACTAM_CROSS_REACTIVITY: 'বিটা-ল্যাকটাম অ্যালার্জি ক্রস-রিঅ্যাক্টিভিটি',
+    ALLERGY_SULFA_CONTRAINDICATION: 'সালফা অ্যালার্জি নিষেধাজ্ঞা',
+    ALLERGY_NSAID_CONTRAINDICATION: 'NSAID অ্যালার্জি নিষেধাজ্ঞা',
+    HEPATIC_NSAID_CONTRAINDICATION: 'লিভার রোগে NSAID নিষেধাজ্ঞা',
+    PREGNANCY_TERATOGEN_CONTRAINDICATION: 'গর্ভাবস্থায় নিষিদ্ধ ওষুধ',
     THERAPEUTIC_DUPLICATION: 'একই ধরনের ওষুধের পুনরাবৃত্তি',
     CLASS_INTERACTION: 'ওষুধের শ্রেণিগত মিথস্ক্রিয়া',
     UNVERIFIED_DRUG_MANUAL_REVIEW: 'অযাচাইকৃত ওষুধ — ম্যানুয়াল রিভিউ প্রয়োজন',
@@ -157,6 +168,43 @@ export function localizeClinicalMessage(message: string, lang?: string): string 
   );
   if (highProbMatch) {
     return `তীব্র জটিলতার উচ্চ ঝুঁকি (${highProbMatch[1]})। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা ও হস্তক্ষেপ প্রয়োজন।`;
+  }
+
+  // Ketorolac 5-day ceiling
+  const ketoDur = trimmed.match(/Ketorolac.*?(\d+)\s*days?.*exceeds.*5-?day/i);
+  if (ketoDur) {
+    return `কিটোরোলাকের মেয়াদ (${ketoDur[1]} দিন) সর্বোচ্চ ৫ দিনের নিরাপত্তা সীমা অতিক্রম করেছে — তীব্র কিডনি ক্ষতি (AKI) ও গ্যাস্ট্রিক রক্তক্ষরণের উচ্চ ঝুঁকি।`;
+  }
+
+  // Elderly NSAID caution
+  if (/elderly|age\s*[>≥]=?\s*65|geriatric/i.test(trimmed) && /nsaid|ketorolac|naproxen|gi bleed|aki/i.test(trimmed)) {
+    return 'বয়স্ক রোগীদের (≥৬৫ বছর) ক্ষেত্রে NSAID সেবনে গ্যাস্ট্রিক রক্তক্ষরণ, তীব্র কিডনি ক্ষতি (AKI) এবং হৃদরোগের ঝুঁকি অনেক বেশি।';
+  }
+
+  // Renal NSAID AKI contraindication
+  const renalNsaid = trimmed.match(/(?:nsaid|ketorolac|naproxen|ibuprofen|diclofenac).*?eGFR\s*([\d.]+)\s*mL\/min/i);
+  if (renalNsaid || (/renal|aki|kdigo/i.test(trimmed) && /nsaid/i.test(trimmed))) {
+    const egfrVal = renalNsaid ? renalNsaid[1] : '';
+    return egfrVal
+      ? `রোগীর হ্রাসপ্রাপ্ত কিডনি কার্যক্ষমতা (eGFR ${egfrVal} mL/min)-এ সিস্টেমিক NSAID নিষিদ্ধ; তীব্র কিডনি বিকল (AKI) হওয়ার ঝুঁকি (KDIGO 2024)।`
+      : 'হ্রাসপ্রাপ্ত কিডনি কার্যক্ষমতায় (eGFR <60 mL/min) সিস্টেমিক NSAID নিষিদ্ধ (KDIGO 2024)।';
+  }
+
+  // Renal Metformin contraindication
+  const renalMet = trimmed.match(/metformin.*?eGFR\s*([\d.]+)\s*mL\/min/i);
+  if (renalMet || (/metformin/i.test(trimmed) && /lactic acidosis|egfr|ckd/i.test(trimmed))) {
+    const egfrVal = renalMet ? renalMet[1] : '<30';
+    return `গুরুতর কিডনি রোগে (eGFR ${egfrVal} mL/min) Metformin সম্পূর্ণ নিষিদ্ধ — মারাত্মক ল্যাকটিক অ্যাসিডোসিসের ঝুঁকি রয়েছে (KDIGO 2024)।`;
+  }
+
+  // Penicillin / Beta-lactam allergy
+  if (/penicillin|beta-lactam|anaphylaxis/i.test(trimmed) && /allerg|contraindic|cross/i.test(trimmed)) {
+    return 'রোগীর নথিভুক্ত পেনিসিলিন অ্যালার্জি রয়েছে — বিটা-ল্যাকটাম অ্যান্টিবায়োটিক দিলে মারাত্মক অ্যানাফিল্যাক্সিস ও অ্যালার্জিক প্রতিক্রিয়ার ঝুঁকি।';
+  }
+
+  // Triple Whammy alert
+  if (/triple whammy|31%\s*to\s*80%|acute kidney injury.*hemodialysis/i.test(trimmed)) {
+    return 'ট্রিপল হোয়ামি সংঘাত (ACEi/ARB + Diuretic + NSAID): তীব্র কিডনি ক্ষতি (AKI) ও জরুরি ডায়ালাইসিসের ঝুঁকি ৩১% থেকে ৮০% পর্যন্ত বৃদ্ধি পায় (KDIGO 2024)।';
   }
 
   // Fallback to existing translator
@@ -286,6 +334,8 @@ export function localizeObservedValue(val: unknown, lang?: string): string {
     'Not provided': 'অনুল্লেখিত',
   };
   if (map[str]) return map[str];
+  const daysMatch = str.match(/^(\d+(?:\.\d+)?)\s*days?$/i);
+  if (daysMatch) return `${daysMatch[1]} দিন`;
   return translateObservedValue(val, true);
 }
 
@@ -357,9 +407,51 @@ export function buildDynamicCriticalBanner(
     : 'High-risk medication combination detected. Immediate clinician review required.';
 }
 
+export function localizeAlternativeRationale(text: string | undefined | null, lang?: string): string {
+  if (!text) return '';
+  if (!isBangla(lang)) return text;
+  const t = text.trim();
+  if (/ketorolac.*contraindicated.*renal|modified-release paracetamol/i.test(t)) {
+    return 'কিডনি রোগে এবং ৫ দিনের বেশি মেয়াদে কিটোরোলাক নিষিদ্ধ (AKI ও গ্যাস্ট্রিক রক্তক্ষরণের ঝুঁকি)। পরিমিত মাত্রার প্যারাসিটামল কিডনির প্রোস্টাগ্ল্যান্ডিন ক্ষতিগ্রস্ত না করেই ব্যথা কমায়।';
+  }
+  if (/omeprazole\/esomeprazole inhibit cyp2c19/i.test(t)) {
+    return 'ওমিপ্রাজল/ইসোমিপ্রাজল ক্লোপিডোগ্রেলের CYP2C19 সক্রিয়করণে বাধা দেয়। প্যান্টোপ্রাজল অ্যান্টিপ্লাটিলেট কার্যকারিতা অক্ষুণ্ণ রাখে।';
+  }
+  if (/metformin.*lactic acidosis|linagliptin/i.test(t)) {
+    return 'কম eGFR (<30 mL/min)-এ মেটফরমিন মারাত্মক ল্যাকটিক অ্যাসিডোসিসের ঝুঁকি তৈরি করে। লিনাগ্লিপটিন ডোজ সমন্বয় ছাড়াই কিডনি-নিরাপদ।';
+  }
+  if (/penicillin|amoxicillin.*allerg|azithromycin/i.test(t)) {
+    return 'পেনিসিলিন অ্যালার্জিযুক্ত রোগীদের ক্ষেত্রে বিটা-ল্যাকটাম অ্যান্টিবায়োটিক প্রাণঘাতী অ্যানাফিল্যাক্সিস ঘটাতে পারে। অ্যাজিথ্রোমাইসিন একটি নিরাপদ ম্যাক্রোলাইড বিকল্প।';
+  }
+  if (/triple whammy/i.test(t)) {
+    return 'একসাথে ACEi/ARB + Diuretic + NSAID (ট্রিপল হোয়ামি) কিডনির রক্ত সঞ্চালন ধ্বংস করে। সিস্টেমিক NSAID বন্ধ করলে কিডনির রক্তপ্রবাহ সুরক্ষিত থাকে।';
+  }
+  return t;
+}
+
+export function localizeAlternativeBenefit(text: string | undefined | null, lang?: string): string {
+  if (!text) return '';
+  if (!isBangla(lang)) return text;
+  const t = text.trim();
+  if (/renal-sparing.*prostaglandin|preserves renal plasma flow/i.test(t)) {
+    return 'কিডনি-বান্ধব; কিডনির রক্তনালীর প্রোস্টাগ্ল্যান্ডিনে বাধা দেয় না এবং গ্যাস্ট্রিক রক্তক্ষরণ প্রতিরোধ করে।';
+  }
+  if (/stent thrombosis|recurrent ischemic/i.test(t)) {
+    return 'স্টেন্ট থ্রম্বোসিস ও পুনরায় হার্ট অ্যাটাকের ঝুঁকি প্রতিরোধ করে।';
+  }
+  if (/lactic acidosis|no renal dose adjustment/i.test(t)) {
+    return 'ল্যাকটিক অ্যাসিডোসিসের ঝুঁকি নেই এবং কিডনি রোগে ডোজ পরিবর্তনের প্রয়োজন হয় না।';
+  }
+  if (/anaphylaxis|macrolide|cross-reactivity/i.test(t)) {
+    return 'বিটা-ল্যাকটাম ক্রস-রিঅ্যাক্টিভিটি ও অ্যানাফিল্যাক্সিসের ঝুঁকি সম্পূর্ণ দূর করে।';
+  }
+  return t;
+}
+
 export function localizeDdiText(text: string | undefined | null, lang?: string): string {
   if (!text) return '';
   if (!isBangla(lang)) return text;
+  const trimmed = text.trim();
   const map: Record<string, string> = {
     'Competitive inhibition of CYP2C19 bioactivation reduces circulating active clopidogrel thiol metabolite.':
       'CYP2C19 এনজাইম বাধাগ্রস্ত হওয়ায় ক্লোপিডোগ্রেলের কার্যকরী মেটাবলাইট তৈরি কমে যায়।',
@@ -373,6 +465,48 @@ export function localizeDdiText(text: string | undefined | null, lang?: string):
       'পাকস্থলীর ওপরের অংশে রক্তক্ষরণের ঝুঁকি অনেক বেড়ে যায়, বিশেষ করে ডুয়াল অ্যান্টিপ্লাটিলেট থেরাপির সাথে।',
     'Avoid systemic NSAIDs alongside antiplatelet therapy; use Paracetamol or topical analgesia, and ensure PPI gastroprotection.':
       'অ্যান্টিপ্লাটিলেট ওষুধের সাথে সিস্টেমিক NSAID এড়িয়ে চলুন; প্যারাসিটামল বা টপিক্যাল ব্যথানাশক এবং PPI গ্যাস্ট্রোপ্রোটেকশন নিশ্চিত করুন।',
+    'Synergistic inhibition of clotting factor synthesis/thrombin and platelet aggregation, coupled with direct NSAID-induced gastric mucosal injury.':
+      'রক্ত জমাট বাঁধার ফ্যাক্টর ও প্লেটলেট একত্রে বাধাগ্রস্ত হওয়া এবং NSAID-জনিত পাকস্থলীর ঝিল্লির সরাসরি ক্ষতি।',
+    'Catastrophic gastrointestinal hemorrhage and life-threatening systemic bleeding complications.':
+      'ভয়াবহ গ্যাস্ট্রিক রক্তক্ষরণ এবং প্রাণঘাতী সিস্টেমিক রক্তপাতের ঝুঁকি।',
+    'Strictly avoid systemic NSAIDs with anticoagulants. Substitute with Paracetamol or topical therapy.':
+      'অ্যান্টিকোয়াগুল্যান্টের সাথে সিস্টেমিক NSAID কঠোরভাবে এড়িয়ে চলুন। পরিবর্তে প্যারাসিটামল বা টপিক্যাল থেরাপি ব্যবহার করুন।',
+    'Dual antithrombotic hemostasis blockade: concurrent inhibition of coagulation factor synthesis/thrombin and platelet aggregation.':
+      'দ্বৈত অ্যান্টিথ্রম্বোটিক রক্তক্ষরণ ঝুঁকি: ক্লটিং ফ্যাক্টর এবং প্লেটলেট উভয়ই একসাথে বাধাগ্রস্ত হয়।',
+    'Severe major hemorrhage and upper gastrointestinal bleeding risk; requires strict clinical justification.':
+      'তীব্র অভ্যন্তরীণ ও গ্যাস্ট্রিক রক্তক্ষরণের ঝুঁকি; শুধুমাত্র সুনির্দিষ্ট কার্ডিওলজি/হেমাটোলজি নির্দেশনায় ব্যবহার্য।',
+    'Avoid dual anticoagulant + antiplatelet therapy unless clearly indicated by cardiology/hematology; monitor INR closely and add PPI gastroprotection.':
+      'সুনির্দিষ্ট নির্দেশনা ছাড়া ডুয়াল অ্যান্টিকোয়াগুল্যান্ট + অ্যান্টিপ্লাটিলেট এড়িয়ে চলুন; নিয়মিত INR পরীক্ষা এবং PPI গ্যাস্ট্রোপ্রোটেকশন নিশ্চিত করুন।',
   };
-  return map[text.trim()] || text;
+  if (map[trimmed]) return map[trimmed];
+
+  // Pattern-based fallback for Triple Whammy, Esomeprazole DB mechanism, and Therapeutic Duplication
+  if (/triple whammy/i.test(trimmed) && /efferent|afferent|autoregulation/i.test(trimmed)) {
+    return 'ট্রিপল হোয়ামি: ACEi/ARB (ইফারেন্ট প্রসারণ), NSAID (অ্যাফারেন্ট সংকোচন) এবং Diuretic (রক্তের তরল হ্রাস) একত্রে কিডনির স্ব-নিয়ন্ত্রণ নষ্ট করে।';
+  }
+  if (/31%\s*to\s*80%|acute kidney injury.*hemodialysis/i.test(trimmed)) {
+    return 'তীব্র কিডনি ক্ষতি (AKI) এবং জরুরি ডায়ালাইসিসের ঝুঁকি ৩১% থেকে ৮০% পর্যন্ত বৃদ্ধি পায়।';
+  }
+  if (/replace nsaid with paracetamol/i.test(trimmed)) {
+    return 'অবিলম্বে NSAID বন্ধ করে প্যারাসিটামল বা টপিক্যাল ব্যথানাশক ব্যবহার করুন এবং ৪৮–৭২ ঘণ্টার মধ্যে কিডনি ফাংশন পরীক্ষা করুন।';
+  }
+  if (/competitively inhibits cyp2c19/i.test(trimmed)) {
+    return 'ওমিপ্রাজল/ইসোমিপ্রাজল CYP2C19 এনজাইম বাধাগ্রস্ত করে ক্লোপিডোগ্রেলের কার্যকর রূপান্তর কমিয়ে দেয়।';
+  }
+  if (/attenuated antiplatelet inhibition|stent thrombosis/i.test(trimmed)) {
+    return 'অ্যান্টিপ্লাটিলেট সুরক্ষা কমে যায়, ফলে স্টেন্ট থ্রম্বোসিস ও হার্ট অ্যাটাকের ঝুঁকি বাড়ে।';
+  }
+  if (/substitute.*pantoprazole/i.test(trimmed)) {
+    return 'ওমিপ্রাজল/ইসোমিপ্রাজলের বদলে প্যান্টোপ্রাজল বা ফ্যামোটিডিন ব্যবহার করুন।';
+  }
+  if (/concurrent prescribing of two distinct/i.test(trimmed)) {
+    return 'একই থেরাপিউটিক শ্রেণির দুটি ভিন্ন ওষুধ একসাথে দেওয়া হয়েছে, যা অতিরিক্ত পার্শ্বপ্রতিক্রিয়ার ঝুঁকি বাড়ায়।';
+  }
+  if (/same-class therapeutic duplication/i.test(trimmed)) {
+    return 'একই শ্রেণির ওষুধের পুনরাবৃত্তি — অতিরিক্ত বিষক্রিয়ার ঝুঁকি বাড়ে।';
+  }
+  if (/retain a single .* discontinue the redundant duplicate/i.test(trimmed)) {
+    return 'একই শ্রেণির যেকোনো একটি ওষুধ রাখুন এবং অপ্রয়োজনীয় ডুপ্লিকেট ওষুধটি বাদ দিন।';
+  }
+  return trimmed;
 }

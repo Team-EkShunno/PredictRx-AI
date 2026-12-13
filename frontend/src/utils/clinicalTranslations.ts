@@ -234,18 +234,33 @@ export function translateTimingText(timing?: string, isBn?: boolean): string {
 export function translateFormText(form?: string, isBn?: boolean): string {
   if (!form) return isBn ? 'ট্যাবলেট' : 'Tablet';
   if (!isBn) return form;
+  const trimmed = form.trim();
   const formMap: Record<string, string> = {
+    'Enteric Coated Tablet': 'এন্টেরিক কোটেড ট্যাবলেট',
+    'Film Coated Tablet': 'ফিল্ম কোটেড ট্যাবলেট',
     'Tablet': 'ট্যাবলেট',
     'Tab': 'ট্যাবলেট',
+    'Tab.': 'ট্যাবলেট',
+    'T.': 'ট্যাবলেট',
     'Capsule': 'ক্যাপসুল',
     'Cap': 'ক্যাপসুল',
+    'Cap.': 'ক্যাপসুল',
+    'C.': 'ক্যাপসুল',
     'Syrup': 'সিরাপ',
     'Syp': 'সিরাপ',
+    'Syp.': 'সিরাপ',
     'Injection': 'ইনজেকশন',
     'Inj': 'ইনজেকশন',
+    'Inj.': 'ইনজেকশন',
     'Suspension': 'সাসপেনশন',
+    'Susp': 'সাসপেনশন',
+    'Drop': 'ড্রপ',
+    'Drops': 'ড্রপস',
+    'Inhaler': 'ইনহেলার',
+    'Spray': 'স্প্রে',
+    'Cream': 'ক্রিম',
     'Ointment': 'মলম',
     'Gel': 'জেল',
   };
-  return formMap[form] || form;
+  return formMap[trimmed] || form;
 }

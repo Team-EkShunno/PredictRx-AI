@@ -5,8 +5,15 @@ import { BanglaPatientCompanion } from '@/components/clinical/BanglaPatientCompa
 import {
   buildDynamicCriticalBanner,
   getAlternativeSafetyBadge,
+  localizeAlertCode,
+  localizeAlternativeBenefit,
+  localizeAlternativeRationale,
+  localizeClinicalMessage,
+  localizeDdiText,
+  localizeObservedValue,
   localizeShapFeatureName,
 } from '@/utils/clinicalLocalization';
+import { translateFormText } from '@/utils/clinicalTranslations';
 import { BanglaPatientCompanion as BanglaCompanionType } from '@/types';
 
 const mockCompanion: BanglaCompanionType = {
@@ -102,5 +109,31 @@ describe('Post-smoke clinical polish', () => {
     };
     expect(getAlternativeSafetyBadge(allergyAlt, false)).toBe('Allergy-Safe');
     expect(getAlternativeSafetyBadge(allergyAlt, true)).toBe('অ্যালার্জি-নিরাপদ (Allergy-safe)');
+  });
+
+  it('localizes guardrail codes, forms, alternatives, DDI cards, and days in Bangla mode', () => {
+    expect(localizeAlertCode('KETOROLAC_DURATION_EXCEEDED', 'bn')).toBe('কিটোরোলাকের সর্বোচ্চ মেয়াদ অতিক্রান্ত');
+    expect(localizeAlertCode('RENAL_METFORMIN_CONTRAINDICATION', 'bn')).toBe('গুরুতর কিডনি রোগে Metformin নিষেধাজ্ঞা');
+    expect(localizeAlertCode('ALLERGY_PENICILLIN_DIRECT', 'bn')).toBe('পেনিসিলিন অ্যালার্জি সতর্কতা');
+    expect(translateFormText('Enteric Coated Tablet', true)).toBe('এন্টেরিক কোটেড ট্যাবলেট');
+    expect(localizeObservedValue('12 days', 'bn')).toBe('12 দিন');
+
+    expect(
+      localizeClinicalMessage('Metformin is contraindicated at eGFR 22 mL/min due to fatal lactic acidosis risk (KDIGO 2024).', 'bn')
+    ).toContain('eGFR 22 mL/min');
+
+    expect(
+      localizeAlternativeRationale('Omeprazole/Esomeprazole inhibit CYP2C19 bioactivation of Clopidogrel.', 'bn')
+    ).toContain('প্যান্টোপ্রাজল');
+    expect(
+      localizeAlternativeBenefit('Prevents stent thrombosis and recurrent ischemic events.', 'bn')
+    ).toContain('স্টেন্ট থ্রম্বোসিস');
+
+    expect(
+      localizeDdiText(
+        'Dual antithrombotic hemostasis blockade: concurrent inhibition of coagulation factor synthesis/thrombin and platelet aggregation.',
+        'bn'
+      )
+    ).toContain('দ্বৈত অ্যান্টিথ্রম্বোটিক');
   });
 });

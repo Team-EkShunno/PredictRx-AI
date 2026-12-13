@@ -180,7 +180,20 @@ def test_morning_timing_recognized_without_ambiguity():
 
     assert normalize_timing("morning") == "Morning"
     assert normalize_timing("evening") == "Evening"
+    assert normalize_timing("a/c") == "Before Meal"
+    assert normalize_timing("p/c") == "After Meal"
+    assert normalize_timing("A.C.") == "Before Meal"
+    assert normalize_timing("P.C.") == "After Meal"
+
     v = validate_medicine(M(brand_name="Lasix", strength="40 mg", dosage_raw="1+0+0", timing_raw="morning", duration_raw="30 days"))
     assert v.timing == "Morning"
     assert not any(i.code == "TIMING_UNREADABLE" for i in v.issues)
+
+    v_ac = validate_medicine(M(brand_name="Maxpro", strength="20 mg", dosage_raw="1+0+1", timing_raw="a/c", duration_raw="30 days"))
+    assert v_ac.timing == "Before Meal"
+    assert not any(i.code == "TIMING_UNREADABLE" for i in v_ac.issues)
+
+    v_pc = validate_medicine(M(brand_name="Naprox", strength="500 mg", dosage_raw="1+0+1", timing_raw="p/c", duration_raw="7 days"))
+    assert v_pc.timing == "After Meal"
+    assert not any(i.code == "TIMING_UNREADABLE" for i in v_pc.issues)
 

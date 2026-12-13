@@ -58,6 +58,8 @@ import {
   buildDynamicCriticalBanner,
   getAlternativeSafetyBadge,
   localizeAlertCode,
+  localizeAlternativeBenefit,
+  localizeAlternativeRationale,
   localizeClinicalMessage,
   localizeDdiText,
   localizeMedicationCount,
@@ -1563,11 +1565,11 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                           </div>
                           <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
                             <strong>{isBn ? 'চিকিৎসাগত কারণ: ' : 'Rationale: '}</strong>
-                            {bnAlt?.rationale || alt.clinical_rationale}
+                            {bnAlt?.rationale || localizeAlternativeRationale(alt.clinical_rationale, i18n.language)}
                           </p>
                           <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-1">
                             <strong>{isBn ? 'সুরক্ষাগত সুবিধা: ' : 'Safety Benefit: '}</strong>
-                            {bnAlt?.safetyBenefit || alt.safety_benefit}
+                            {bnAlt?.safetyBenefit || localizeAlternativeBenefit(alt.safety_benefit, i18n.language)}
                           </p>
                         </div>
                       );

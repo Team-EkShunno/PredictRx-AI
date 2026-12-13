@@ -163,9 +163,9 @@ def normalize_timing(raw: Optional[str]) -> Optional[str]:
         return "Bedtime"
     if re.search(r"\bwith\b|সাথে|সঙ্গে|মাঝে", s):
         return "With Meal"
-    if re.search(r"before|\bac\b|a\.c|আগে|পূর্বে", s):
+    if re.search(r"before|\ba/?c\b|a\.c\.?|আগে|পূর্বে", s):
         return "Before Meal"
-    if re.search(r"after|\bpc\b|p\.c|পরে|পর\b|ভরা\s*পেটে", s):
+    if re.search(r"after|\bp/?c\b|p\.c\.?|পরে|পর\b|ভরা\s*পেটে", s):
         return "After Meal"
     if re.search(r"\bmorning\b|সকাল", s):
         return "Morning"
@@ -254,8 +254,8 @@ def resolve_generic_with_source(med: RawMedicine) -> Tuple[Optional[str], str]:
     3. Unresolved ("unresolved")
     """
     brand_map = _get_dgda_brand_map()
-    key = re.sub(r"\s+\d.*$", "", med.brand_name.lower().strip())     # drop strength suffix
-    key = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", key)
+    key = re.sub(r"[\s-]+\d.*$", "", med.brand_name.lower().strip())     # drop strength suffix
+    key = re.sub(r"^(tab|cap|syp|inj)\.?\s*", "", key).strip()
     dgda_match = brand_map.get(key) or brand_map.get(key.split()[0] if key else "")
     if dgda_match:
         return dgda_match, "dgda"

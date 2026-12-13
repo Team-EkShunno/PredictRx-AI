@@ -139,3 +139,76 @@ def test_clopidogrel_esomeprazole_mechanism_names_esomeprazole(client, db_sessio
     assert len(hits) >= 1
     ppi_hit = next(h for h in hits if "cyp2c19" in (h.mechanism or "").lower())
     assert "esomeprazole" in (ppi_hit.mechanism or "").lower()
+    assert "esesomeprazole" not in (ppi_hit.mechanism or "").lower()
+
+
+def test_clopidogrel_warfarin_never_mentions_nsaid(client, db_session):
+    svc = InteractionService(db_session)
+    hits = svc.evaluate_interactions(["Clopidogrel", "Warfarin"])
+    assert len(hits) >= 1
+    for h in hits:
+        assert "nsaid" not in (h.mechanism or "").lower()
+        assert "nsaid" not in (h.recommended_action or "").lower()
+
+
+def test_bangla_companion_morning_and_night_timings():
+    svc = BanglaCompanionService()
+    patient = PatientContextSchema(name="Test", age=60, gender="Male")
+    meds = [
+        ValidatedMedicineSchema(
+            brand_name="Lasix 40mg",
+            generic_name="Furosemide",
+            dosage_syntax="1+0+0",
+            timing="Morning",
+            duration_days=30,
+            syntax_valid=True,
+            syntax_note="Valid",
+        ),
+        ValidatedMedicineSchema(
+            brand_name="Warfarin 5mg",
+            generic_name="Warfarin",
+            dosage_syntax="0+0+1/2",
+            timing="Bedtime",
+            duration_days=30,
+            syntax_valid=True,
+            syntax_note="Valid",
+        ),
+    ]
+    companion = svc.generate(patient, meds)
+    assert companion.medicines[0].timing_bengali == "সকালে খাবেন"
+    assert companion.medicines[1].timing_bengali == "রাতে ঘুমানোর আগে খাবেন"
+
+
+def test_known_dgda_brands_suppress_stale_llm_guessed_generic(client, db_session):
+    from app.services.analysis_orchestrator import AnalysisOrchestrator
+
+    orchestrator = AnalysisOrchestrator(db_session)
+    res = orchestrator.analyze(
+        raw_medications=[
+            {
+                "brand_name": "Angilock 50mg",
+                "dosage_raw": "1+0+0",
+                "duration_raw": "30 days",
+                "timing_raw": "p/c",
+                "issues": [{"code": "LLM_GUESSED_GENERIC", "severity": "INFO", "message": "stale"}],
+            },
+            {
+                "brand_name": "Lasix 40mg",
+                "dosage_raw": "1+0+0",
+                "duration_raw": "30 days",
+                "timing_raw": "morning",
+                "issues": [{"code": "LLM_GUESSED_GENERIC", "severity": "INFO", "message": "stale"}],
+            },
+            {
+                "brand_name": "Moxacil 500mg",
+                "dosage_raw": "1+1+1",
+                "duration_raw": "7 days",
+                "timing_raw": "p/c",
+                "issues": [{"code": "LLM_GUESSED_GENERIC", "severity": "INFO", "message": "stale"}],
+            },
+        ],
+        patient_context=PatientContextSchema(name="Stress Test", age=60, gender="Male"),
+    )
+    for med in res.extracted_prescription:
+        assert med.generic_name is not None
+        assert not any(i.code in ("LLM_GUESSED_GENERIC", "UNVERIFIED_DRUG_MANUAL_REVIEW") for i in med.issues)

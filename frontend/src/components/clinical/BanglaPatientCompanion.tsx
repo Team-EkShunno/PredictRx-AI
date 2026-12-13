@@ -56,6 +56,10 @@ const DOSAGE_EN_MAP: Record<string, string> = {
 const TIMING_EN_MAP: Record<string, string> = {
   'খাবার পরে ভরা পেটে খাবেন': 'Take after meals on a full stomach',
   'খাবারের ২০ থেকে ৩০ মিনিট আগে খাবেন': 'Take 20 to 30 minutes before meals',
+  'সকালে খাবেন': 'Take in the morning',
+  'রাতে ঘুমানোর আগে খাবেন': 'Take at bedtime',
+  'খাবারের সাথে খাবেন': 'Take with meals',
+  'ডাক্তারের পরামর্শ অনুযায়ী খাবেন': 'Take as directed by physician',
   'খাবারের আগে': 'Take before meals',
   'খাবারের পর': 'Take after meals',
 };
@@ -121,8 +125,11 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
   const getTimingDisplay = (timingBn: string) => {
     if (isBn) return timingBn;
     if (TIMING_EN_MAP[timingBn]) return TIMING_EN_MAP[timingBn];
-    if (timingBn.includes('আগে')) return 'Take 20 to 30 minutes before meals';
+    if (timingBn.includes('আগে') && !timingBn.includes('ঘুমানোর')) return 'Take 20 to 30 minutes before meals';
     if (timingBn.includes('পরে')) return 'Take after meals on a full stomach';
+    if (timingBn.includes('সকাল')) return 'Take in the morning';
+    if (timingBn.includes('ঘুমানোর') || timingBn.includes('রাত')) return 'Take at bedtime';
+    if (timingBn.includes('সাথে')) return 'Take with meals';
     return 'Take as directed by physician';
   };
 
@@ -697,7 +704,7 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
               className="text-xs flex items-center space-x-1.5"
             >
               <Printer className="h-4 w-4" />
-              <span>{isBn ? 'প্রিন্ট করুন (Print Card)' : 'Print Patient Card'}</span>
+              <span>{isBn ? 'কার্ড প্রিন্ট করুন' : 'Print Patient Card'}</span>
             </Button>
           </div>
         </div>
@@ -748,7 +755,7 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
               <div>
                 <h4 className="font-bold text-sm text-red-900 dark:text-red-300">
                   {isBn
-                    ? 'জরুরী স্বাস্থ্য সতর্কতা (Important Safety Warning)'
+                    ? 'জরুরী স্বাস্থ্য সতর্কতা'
                     : 'Important Safety Warning'}
                 </h4>
                 <p className="mt-1 text-xs leading-relaxed font-medium">

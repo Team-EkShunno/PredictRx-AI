@@ -139,11 +139,13 @@ class AnalysisOrchestrator:
             form_raw = item.get("form") or "Tablet"
             strength_raw = item.get("strength") or ""
 
-            # 1. Deterministic Brand Normalization (prefer exact brand+strength match if strength given)
+            # 1. Deterministic Brand Normalization (prefer exact brand+strength match, normalizing '50mg' -> '50 mg')
+            import re as _re
+            norm_strength = _re.sub(r"(\d)(mg|g|ml|mcg|iu|%)\b", r"\1 \2", strength_raw.strip(), flags=_re.IGNORECASE)
             lookup_token = (
-                f"{brand_token} {strength_raw}".strip()
-                if strength_raw and not any(ch.isdigit() for ch in brand_token)
-                else brand_token
+                f"{brand_token} {norm_strength}".strip()
+                if norm_strength and not any(ch.isdigit() for ch in brand_token)
+                else _re.sub(r"(\d)(mg|g|ml|mcg|iu|%)\b", r"\1 \2", brand_token, flags=_re.IGNORECASE)
             )
             norm_res = self.normalization_service.normalize(lookup_token)
             if not norm_res.is_matched and lookup_token != brand_token:
@@ -231,11 +233,17 @@ class AnalysisOrchestrator:
                     )
                 )
 
-            # Merge issues from AI pipeline if present
+            # Merge issues from AI pipeline if present (skip stale LLM_GUESSED_GENERIC when backend DGDA verified)
             if item.get("issues"):
                 existing_codes = {i.code for i in val_med.issues}
                 for iss in item["issues"]:
                     code = iss.get("code") if isinstance(iss, dict) else getattr(iss, "code", "")
+                    if is_verified and code in ("LLM_GUESSED_GENERIC", "GENERIC_UNRESOLVED"):
+                        continue
+                    if code == "DURATION_EXCEEDS_MAX" and (
+                        "KETOROLAC_DURATION_EXCEEDED" in existing_codes or "DURATION_EXCEEDS_MAX" in existing_codes
+                    ):
+                        continue
                     if code and code not in existing_codes:
                         val_med.issues.append(
                             IssueSchema(
