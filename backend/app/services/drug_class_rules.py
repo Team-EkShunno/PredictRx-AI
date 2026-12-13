@@ -252,6 +252,16 @@ CLASS_INTERACTION_RULES: List[ClassInteractionRule] = [
         management_protocol="Gastroprotection & Bleeding Monitoring",
     ),
     ClassInteractionRule(
+        class_a="NSAID",
+        class_b="ANTIPLATELET",
+        severity="HIGH",
+        mechanism="Additive COX-1 gastric mucosal injury and impaired platelet aggregation (and competitive COX-1 antagonism reducing Aspirin cardioprotection).",
+        clinical_significance="Markedly elevated upper gastrointestinal hemorrhage risk, especially with dual antiplatelet therapy.",
+        recommended_action="Avoid systemic NSAIDs alongside antiplatelet therapy; use Paracetamol or topical analgesia, and ensure PPI gastroprotection.",
+        evidence_source="FDA Advisory / ACC/AHA Guidelines / BNF 86",
+        management_protocol="GI Hemorrhage Precaution & Substitution",
+    ),
+    ClassInteractionRule(
         class_a="ACEI",
         class_b="ARB",
         severity="CRITICAL",

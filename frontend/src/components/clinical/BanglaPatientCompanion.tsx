@@ -30,6 +30,8 @@ interface BanglaCompanionProps {
   data: BanglaData;
   patientName?: string;
   lang?: 'en' | 'bn';
+  isApproved?: boolean;
+  reviewerName?: string | null;
 }
 
 const DOSAGE_EN_MAP: Record<string, string> = {
@@ -69,6 +71,7 @@ const PURPOSE_EN_MAP: Record<string, string> = {
   'পেটের গ্যাস ও আলসারের সুরক্ষায়': 'For gastric ulcer protection & acidity',
   'রক্ত তরল রাখতে ও হৃদরোগ প্রতিরোধে': 'Blood thinner for cardiovascular protection',
   'তীব্র স্বল্পমেয়াদী ব্যথা কমানোর জন্য': 'For short-term acute pain management',
+  'ব্যথা ও প্রদাহ কমাতে': 'To relieve pain and inflammation',
   'অ্যালার্জি, হাঁচি ও সর্দি প্রতিরোধে': 'For allergy, sneezing & rhinitis relief',
   'শ্বাসকষ্ট ও অ্যালার্জিক হাঁপানি নিয়ন্ত্রণে': 'For asthma & allergy symptom control',
   'ব্যাকটেরিয়াজনিত জীবাণু সংক্রমণের চিকিৎসায়': 'For bacterial infection treatment',
@@ -91,10 +94,14 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
   data,
   patientName,
   lang,
+  isApproved,
+  reviewerName,
 }) => {
   const { i18n } = useTranslation(['analysis', 'common']);
   const activeLang = lang || (i18n.language && i18n.language.startsWith('bn') ? 'bn' : 'en');
   const isBn = activeLang === 'bn';
+  const approved = isApproved ?? Boolean(data.clinician_reviewed);
+  const effectiveReviewer = reviewerName ?? data.reviewer_name;
 
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoadingAudio, setIsLoadingAudio] = useState(false);
@@ -584,7 +591,11 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
         </div>
 
         <div class="footer">
-          <div>${isBn ? 'চিকিৎসক অনুমোদিত ব্যাখ্যা: ' : 'Clinician Approved Explanation: '}<strong>${escapeHtml(data.reviewer_name || (isBn ? 'নিবন্ধিত চিকিৎসক দ্বারা যাচাইকৃত' : 'Verified by Registered Physician'))}</strong></div>
+          <div>${
+            approved
+              ? `${isBn ? 'চিকিৎসক অনুমোদিত ব্যাখ্যা: ' : 'Clinician Approved Explanation: '}<strong>${escapeHtml(effectiveReviewer || (isBn ? 'নিবন্ধিত চিকিৎসক দ্বারা যাচাইকৃত' : 'Verified by Registered Physician'))}</strong>`
+              : `${isBn ? 'অবস্থা: ' : 'Status: '}<strong>${isBn ? 'চিকিৎসকের পর্যালোচনা অপেক্ষমাণ' : 'Pending Physician Review'}</strong>`
+          }</div>
           <div>PredictRx-AI Bangladesh Pharmacovigilance Platform • Verified CDSS v1.4</div>
         </div>
 
@@ -693,13 +704,33 @@ export const BanglaPatientCompanion: React.FC<BanglaCompanionProps> = ({
 
       <CardContent className="p-6 space-y-6">
         {/* Clinician Approval Notice */}
-        <div className="flex items-center justify-between p-3 rounded-lg bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900 text-xs">
+        <div
+          className={`flex items-center justify-between p-3 rounded-lg border text-xs ${
+            approved
+              ? 'bg-teal-50/70 dark:bg-teal-950/30 border-teal-200 dark:border-teal-900'
+              : 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900'
+          }`}
+        >
           <div className="flex items-center space-x-2">
-            <ShieldCheck className="h-4 w-4 text-teal-600 shrink-0" />
-            <span className="text-teal-900 dark:text-teal-200 font-medium">
-              {isBn
-                ? `চিকিৎসক অনুমোদিত ব্যাখ্যা: ${data.reviewer_name || 'নিবন্ধিত চিকিৎসক দ্বারা যাচাইকৃত'}`
-                : `Clinician Approved Explanation: ${data.reviewer_name || 'Verified by Registered Physician'}`}
+            {approved ? (
+              <ShieldCheck className="h-4 w-4 text-teal-600 shrink-0" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+            )}
+            <span
+              className={`font-medium ${
+                approved
+                  ? 'text-teal-900 dark:text-teal-200'
+                  : 'text-amber-900 dark:text-amber-200'
+              }`}
+            >
+              {approved
+                ? isBn
+                  ? `চিকিৎসক অনুমোদিত ব্যাখ্যা: ${effectiveReviewer || 'নিবন্ধিত চিকিৎসক দ্বারা যাচাইকৃত'}`
+                  : `Clinician Approved Explanation: ${effectiveReviewer || 'Verified by Registered Physician'}`
+                : isBn
+                ? 'চিকিৎসকের পর্যালোচনা অপেক্ষমাণ (অনুমোদনের জন্য সাইন-অফ করুন)'
+                : 'Pending Physician Review (Sign off to approve)'}
             </span>
           </div>
           <span className="text-[11px] text-muted-foreground">

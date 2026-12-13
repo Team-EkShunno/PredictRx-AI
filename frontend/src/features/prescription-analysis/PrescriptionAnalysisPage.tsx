@@ -55,8 +55,10 @@ import {
   CLINICAL_ALTERNATIVES_MAP_BN,
 } from '@/utils/clinicalTranslations';
 import {
+  getAlternativeSafetyBadge,
   localizeAlertCode,
   localizeClinicalMessage,
+  localizeDdiText,
   localizeMedicationCount,
   localizeSeverity,
 } from '@/utils/clinicalLocalization';
@@ -441,10 +443,17 @@ export const PrescriptionAnalysisPage: React.FC = () => {
         setValue('age', pAge);
       }
 
-      // 3. Autofill Gender
+      // 3. Autofill Gender (normalize M/F/পুরুষ/মহিলা -> Male/Female/Other)
       const pGender = result.detected_patient?.gender || result.patient_context?.gender;
       if (pGender && String(pGender).toLowerCase() !== 'none') {
-        setValue('gender', (pGender as any) || 'Male');
+        const rawG = String(pGender).trim().toLowerCase();
+        if (['m', 'male', 'man', 'পুরুষ'].includes(rawG)) {
+          setValue('gender', 'Male');
+        } else if (['f', 'female', 'woman', 'মহিলা', 'স্ত্রী'].includes(rawG)) {
+          setValue('gender', 'Female');
+        } else if (['other', 'অন্যান্য'].includes(rawG)) {
+          setValue('gender', 'Other');
+        }
       }
 
       // 4. Autofill Weight
@@ -1560,7 +1569,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                               </span>
                             </div>
                             <Badge variant="success" className="text-[10px]">
-                              {isBn ? 'কিডনি-বান্ধব (Renal-sparing)' : 'Renal-sparing'}
+                              {getAlternativeSafetyBadge(alt, isBn)}
                             </Badge>
                           </div>
                           <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
@@ -1652,15 +1661,15 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                           <div className="text-xs space-y-1.5">
                             <p className="text-muted-foreground">
                               <strong className="text-foreground">{isBn ? 'প্রক্রিয়া / মেকানিজম: ' : 'Mechanism: '}</strong>
-                              {bnInter?.mechanism || interaction.mechanism}
+                              {bnInter?.mechanism || localizeDdiText(interaction.mechanism, i18n.language)}
                             </p>
                             <p className="text-muted-foreground">
                               <strong className="text-foreground">{isBn ? 'ক্লিনিক্যাল ঝুঁকি / ফলাফল: ' : 'Clinical Consequence: '}</strong>
-                              {bnInter?.significance || interaction.clinical_significance}
+                              {bnInter?.significance || localizeDdiText(interaction.clinical_significance, i18n.language)}
                             </p>
                             <p className="text-amber-800 dark:text-amber-300">
                               <strong>{isBn ? 'প্রস্তাবিত পদক্ষেপ: ' : 'Recommended Action: '}</strong>
-                              {bnInter?.action || interaction.recommended_action}
+                              {bnInter?.action || localizeDdiText(interaction.recommended_action, i18n.language)}
                             </p>
                             <p className="text-[11px] text-muted-foreground pt-1 border-t border-border">
                               <strong>{isBn ? 'প্রমাণের উৎস: ' : 'Evidence Source: '}</strong>
@@ -1695,6 +1704,14 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                   data={analysisResult.bangla_companion}
                   patientName={analysisResult.patient_context?.name}
                   lang={isBn ? 'bn' : 'en'}
+                  isApproved={Boolean(
+                    analysisResult.clinician_review?.reviewed ||
+                      analysisResult.bangla_companion.clinician_reviewed
+                  )}
+                  reviewerName={
+                    analysisResult.clinician_review?.reviewer_name ||
+                    analysisResult.bangla_companion.reviewer_name
+                  }
                 />
               ) : (
                 <div className="p-8 text-center text-muted-foreground">

@@ -213,11 +213,21 @@ class ClinicalRiskPredictor:
                     if feat_name not in best_shap_by_feat or abs(shap_val) > abs(best_shap_by_feat[feat_name]):
                         best_shap_by_feat[feat_name] = float(shap_val)
 
+            # Identify actual prescribed NSAID with longest duration for accurate SHAP labeling
+            nsaid_meds = [
+                m for m in medications
+                if m.generic_name and any(n in m.generic_name.lower() for n in NSAID_NAMES)
+            ]
+            nsaid_label: Optional[str] = None
+            if nsaid_meds:
+                top_nsaid = max(nsaid_meds, key=lambda m: m.duration_days or 0)
+                nsaid_label = top_nsaid.generic_name
+
             for feat_name, shap_val in best_shap_by_feat.items():
                 val = features_df[feat_name].iloc[0]
                 if abs(shap_val) < 0.8:
                     continue
-                factor = self._map_shap_feature(feat_name, val, shap_val, patient)
+                factor = self._map_shap_feature(feat_name, val, shap_val, patient, nsaid_name=nsaid_label)
                 if factor:
                     shap_factors.append(factor)
 
@@ -283,17 +293,28 @@ class ClinicalRiskPredictor:
         val: Any,
         shap_val: float,
         patient: PatientContextSchema,
+        nsaid_name: Optional[str] = None,
     ) -> Optional[ShapContributionSchema]:
         """Convert raw feature names and SHAP values into clinically meaningful explanations."""
         score_norm = round(shap_val / 100.0, 3)
 
         if name == "nsaid_duration_days" and val > 5:
+            actual_nsaid = (nsaid_name or "NSAID").strip()
+            if "ketorolac" in actual_nsaid.lower():
+                return ShapContributionSchema(
+                    feature=f"Ketorolac Duration ({int(val)} Days)",
+                    value=f"{int(val)} days",
+                    impact_score=score_norm,
+                    category="Duration",
+                    clinical_explanation="Exceeding the strict 5-day ceiling sharply increases the risk of renal papillary necrosis and gastrointestinal hemorrhage (FDA / BNF Black Box).",
+                )
+            display_nsaid = actual_nsaid if actual_nsaid != "NSAID" else "Systemic NSAID"
             return ShapContributionSchema(
-                feature=f"Ketorolac Duration ({int(val)} Days)",
+                feature=f"{display_nsaid} / NSAID Duration ({int(val)} Days)",
                 value=f"{int(val)} days",
                 impact_score=score_norm,
                 category="Duration",
-                clinical_explanation="Exceeding the strict 5-day ceiling sharply increases the risk of renal papillary necrosis and gastrointestinal hemorrhage (FDA / BNF Black Box).",
+                clinical_explanation=f"Prolonged systemic {display_nsaid} therapy ({int(val)} days) increases gastrointestinal bleeding, ulceration, and renal prostaglandin inhibition risks.",
             )
         elif name == "nephrotoxic_interaction" and val == 1:
             return ShapContributionSchema(
@@ -311,14 +332,23 @@ class ClinicalRiskPredictor:
                 category="Interaction",
                 clinical_explanation="Synergistic hemodynamic collapse triggers acute kidney injury requiring emergency dialysis (CMAJ 2013).",
             )
-        elif name in ("egfr", "has_ckd") and (val < 60 or val == 1):
-            egfr_txt = f"{patient.egfr} mL/min" if patient.egfr else "<60 mL/min"
+        elif (name == "egfr" and val < 60) or (name == "has_ckd" and val == 1):
+            egfr_txt = f"{patient.egfr} mL/min" if patient.egfr is not None else "<60 mL/min"
             return ShapContributionSchema(
                 feature=f"Reduced Baseline eGFR ({egfr_txt})",
                 value=egfr_txt,
                 impact_score=score_norm,
                 category="Renal",
                 clinical_explanation="Impaired glomerular filtration severely reduces drug clearance and predisposes the patient to acute toxic nephropathy.",
+            )
+        elif ((name == "egfr" and val >= 60) or (name == "has_ckd" and val == 0)) and shap_val <= 0:
+            egfr_display = f"{patient.egfr} mL/min" if patient.egfr is not None else "Not provided"
+            return ShapContributionSchema(
+                feature="Preserved / Unspecified Baseline Kidney Function (eGFR)",
+                value=egfr_display,
+                impact_score=score_norm,
+                category="Renal",
+                clinical_explanation="No baseline CKD or reduced eGFR (<60 mL/min) documented, providing a protective baseline buffer against acute kidney injury.",
             )
         elif name == "serum_creatinine" and val > 1.4:
             return ShapContributionSchema(

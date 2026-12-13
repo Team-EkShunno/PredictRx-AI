@@ -151,6 +151,14 @@ export function localizeClinicalMessage(message: string, lang?: string): string 
     return `খাওয়ার সময় '${timUnread[1]}' সঠিকভাবে পড়া যায়নি — অনুগ্রহ করে যাচাই করুন।`;
   }
 
+  // Risk summary banner
+  const highProbMatch = trimmed.match(
+    /^High acute complication probability\s*\(([\d.]+%)\)\.\s*Immediate clinical intervention advised\.?$/i
+  );
+  if (highProbMatch) {
+    return `তীব্র জটিলতার উচ্চ ঝুঁকি (${highProbMatch[1]})। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা ও হস্তক্ষেপ প্রয়োজন।`;
+  }
+
   // Fallback to existing translator
   return translateIssueMessage(trimmed, true);
 }
@@ -161,12 +169,18 @@ export function localizeShapFeatureName(name: string, lang?: string): string {
 
   const exact: Record<string, string> = {
     'Deterministic Contraindication Guardrail': 'ক্লিনিক্যাল নিষেধাজ্ঞা গার্ডরেল',
+    'Preserved / Unspecified Baseline Kidney Function (eGFR)': 'স্বাভাবিক / অনুল্লেখিত বেসলাইন কিডনি কার্যক্ষমতা (eGFR)',
     'Systemic NSAID Exposure': 'সিস্টেমিক ব্যথানাশক (NSAID) সেবন',
     'Anticoagulant / Antiplatelet Exposure': 'রক্ত পাতলা করার ওষুধ (Anticoagulant/Antiplatelet)',
     'Systemic Corticosteroid Exposure': 'সিস্টেমিক স্টেরয়েড (Corticosteroid) সেবন',
     'Hepatic Impairment': 'লিভারের কার্যক্ষমতা হ্রাস',
   };
   if (exact[name]) return exact[name];
+
+  const nsaidDurMatch = name.match(/^(.+?)\s*\/\s*NSAID Duration\s*\((\d+)\s*Days?\)$/i);
+  if (nsaidDurMatch) {
+    return `NSAID (${nsaidDurMatch[1]}) সেবনের মেয়াদ (${nsaidDurMatch[2]} দিন)`;
+  }
 
   const egfrMatch = name.match(/^Reduced Baseline eGFR\s*\((.+)\)$/i);
   if (egfrMatch) {
@@ -201,6 +215,8 @@ export function localizeShapDescription(desc: string, lang?: string): string {
   if (CLINICAL_EXPLANATION_MAP_BN[desc]) return CLINICAL_EXPLANATION_MAP_BN[desc];
 
   const exact: Record<string, string> = {
+    'No baseline CKD or reduced eGFR (<60 mL/min) documented, providing a protective baseline buffer against acute kidney injury.':
+      'বেসলাইনে কোনো দীর্ঘস্থায়ী কিডনি রোগ (CKD) বা কম eGFR (<60 mL/min) উল্লেখ নেই, যা তীব্র কিডনি ক্ষতির বিরুদ্ধে সুরক্ষামূলক বাফার হিসেবে কাজ করে।',
     'Impaired glomerular filtration severely reduces drug clearance and predisposes the patient to acute toxic nephropathy.':
       'কিডনির ছাঁকন ক্ষমতা কমে যাওয়ায় ওষুধ শরীর থেকে বের হতে দেরি হয় এবং তীব্র কিডনি বিষক্রিয়ার (AKI) ঝুঁকি বাড়ে।',
     'Exceeding the strict 5-day ceiling sharply increases the risk of renal papillary necrosis and gastrointestinal hemorrhage (FDA / BNF Black Box).':
@@ -227,6 +243,13 @@ export function localizeShapDescription(desc: string, lang?: string): string {
       'একাধিক ওষুধ মিলে হৃদস্পন্দনের QT-ইন্টারভ্যাল বাড়িয়ে বিপজ্জনক অ্যারিদমিয়ার ঝুঁকি তৈরি করে।',
   };
   if (exact[desc]) return exact[desc];
+
+  const prolongedNsaidMatch = desc.match(
+    /^Prolonged systemic\s+(.+?)\s+therapy\s*\((\d+)\s*days?\)\s+increases gastrointestinal bleeding,\s*ulceration,\s*and renal prostaglandin inhibition risks\.?$/i
+  );
+  if (prolongedNsaidMatch) {
+    return `দীর্ঘমেয়াদী সিস্টেমিক ${prolongedNsaidMatch[1]} সেবন (${prolongedNsaidMatch[2]} দিন) পাকস্থলীতে রক্তক্ষরণ, আলসার এবং কিডনির রক্ত সঞ্চালন ব্যাহত হওয়ার ঝুঁকি বাড়ায়।`;
+  }
 
   // If the SHAP description comes from guardrail_report.top_critical_reason, localize it cleanly
   const localizedMsg = localizeClinicalMessage(desc, lang);
@@ -260,7 +283,50 @@ export function localizeObservedValue(val: unknown, lang?: string): string {
     Prescribed: 'নির্ধারিত',
     Present: 'উপস্থিত',
     Absent: 'অনুপস্থিত',
+    'Not provided': 'অনুল্লেখিত',
   };
   if (map[str]) return map[str];
   return translateObservedValue(val, true);
+}
+
+export function getAlternativeSafetyBadge(
+  alt: {
+    original_generic?: string;
+    alternative_generic?: string;
+    clinical_rationale?: string;
+    safety_benefit?: string;
+  },
+  isBn: boolean
+): string {
+  const text = `${alt.original_generic || ''} ${alt.alternative_generic || ''} ${alt.clinical_rationale || ''} ${alt.safety_benefit || ''}`.toLowerCase();
+  if (/cyp2c19|clopidogrel|antiplatelet|stent|pantoprazole/.test(text)) {
+    return isBn ? 'কার্ডিও-নিরাপদ (CYP2C19-safe)' : 'CYP2C19-Safe';
+  }
+  if (/renal|kidney|egfr|creatinine|nephro|triple whammy|prostaglandin/.test(text)) {
+    return isBn ? 'কিডনি-বান্ধব (Renal-sparing)' : 'Renal-Sparing';
+  }
+  if (/gi|gastro|ulcer|bleed|stomach|hemorrhage|mucosal/.test(text)) {
+    return isBn ? 'পাকস্থলী-বান্ধব (GI-safe)' : 'GI-Safer';
+  }
+  return isBn ? 'নিরাপদ বিকল্প (Safer Option)' : 'Safer Alternative';
+}
+
+export function localizeDdiText(text: string | undefined | null, lang?: string): string {
+  if (!text) return '';
+  if (!isBangla(lang)) return text;
+  const map: Record<string, string> = {
+    'Competitive inhibition of CYP2C19 bioactivation reduces circulating active clopidogrel thiol metabolite.':
+      'CYP2C19 এনজাইম বাধাগ্রস্ত হওয়ায় ক্লোপিডোগ্রেলের কার্যকরী মেটাবলাইট তৈরি কমে যায়।',
+    'Attenuated antiplatelet protection, increased risk of stent thrombosis and recurrent myocardial infarction.':
+      'অ্যান্টিপ্লাটিলেট সুরক্ষা কমে যায়, ফলে স্টেন্ট থ্রম্বোসিস ও পুনরায় হার্ট অ্যাটাকের ঝুঁকি বাড়ে।',
+    'Substitute omeprazole/esomeprazole with pantoprazole or famotidine, which lack significant CYP2C19 interaction.':
+      'ওমিপ্রাজল/ইসোমিপ্রাজলের পরিবর্তে প্যান্টোপ্রাজল বা ফ্যামোটিডিন ব্যবহার করুন (যেগুলোর CYP2C19 মিথস্ক্রিয়া নেই)।',
+    'Additive COX-1 gastric mucosal injury and impaired platelet aggregation (and competitive COX-1 antagonism reducing Aspirin cardioprotection).':
+      'পাকস্থলীর ঝিল্লিতে COX-1 ক্ষতি ও প্লেটলেট জমাট বাঁধায় দ্বৈত বাধা (এবং অ্যাসপিরিনের কার্ডিওপ্রোটেকশন হ্রাস)।',
+    'Markedly elevated upper gastrointestinal hemorrhage risk, especially with dual antiplatelet therapy.':
+      'পাকস্থলীর ওপরের অংশে রক্তক্ষরণের ঝুঁকি অনেক বেড়ে যায়, বিশেষ করে ডুয়াল অ্যান্টিপ্লাটিলেট থেরাপির সাথে।',
+    'Avoid systemic NSAIDs alongside antiplatelet therapy; use Paracetamol or topical analgesia, and ensure PPI gastroprotection.':
+      'অ্যান্টিপ্লাটিলেট ওষুধের সাথে সিস্টেমিক NSAID এড়িয়ে চলুন; প্যারাসিটামল বা টপিক্যাল ব্যথানাশক এবং PPI গ্যাস্ট্রোপ্রোটেকশন নিশ্চিত করুন।',
+  };
+  return map[text.trim()] || text;
 }
