@@ -75,6 +75,7 @@ const PURPOSE_EN_MAP: Record<string, string> = {
   'অ্যালার্জি, হাঁচি ও সর্দি প্রতিরোধে': 'For allergy, sneezing & rhinitis relief',
   'শ্বাসকষ্ট ও অ্যালার্জিক হাঁপানি নিয়ন্ত্রণে': 'For asthma & allergy symptom control',
   'ব্যাকটেরিয়াজনিত জীবাণু সংক্রমণের চিকিৎসায়': 'For bacterial infection treatment',
+  'ব্যাকটেরিয়াল সংক্রমণ (ইনফেকশন) নিরাময়ে': 'For bacterial infection treatment',
   'মূত্রনালী বা পেটের সংক্রমণের চিকিৎসায়': 'For urinary tract or GI infection treatment',
   'আমাশয় ও পেটের জীবাণু ধ্বংস করতে': 'For amoebic infection treatment',
   'শরীরের অতিরিক্ত পানি ও ফোলা ভাব কমাতে': 'Diuretic to reduce fluid overload & swelling',

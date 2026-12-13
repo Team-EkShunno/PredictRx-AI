@@ -174,3 +174,13 @@ def test_adaptive_self_consistency_triggers_on_low_legibility():
     assert res["detected_patient"]["creatinine"] == 1.8
     assert "Penicillin" in res["detected_patient"]["allergies"]
 
+
+def test_morning_timing_recognized_without_ambiguity():
+    from app.validator import normalize_timing, validate_medicine
+
+    assert normalize_timing("morning") == "Morning"
+    assert normalize_timing("evening") == "Evening"
+    v = validate_medicine(M(brand_name="Lasix", strength="40 mg", dosage_raw="1+0+0", timing_raw="morning", duration_raw="30 days"))
+    assert v.timing == "Morning"
+    assert not any(i.code == "TIMING_UNREADABLE" for i in v.issues)
+

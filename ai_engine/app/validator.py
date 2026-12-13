@@ -167,6 +167,10 @@ def normalize_timing(raw: Optional[str]) -> Optional[str]:
         return "Before Meal"
     if re.search(r"after|\bpc\b|p\.c|পরে|পর\b|ভরা\s*পেটে", s):
         return "After Meal"
+    if re.search(r"\bmorning\b|সকাল", s):
+        return "Morning"
+    if re.search(r"\bevening\b|\bnoon\b|দুপুর|বিকাল", s):
+        return "Evening"
     return None
 
 

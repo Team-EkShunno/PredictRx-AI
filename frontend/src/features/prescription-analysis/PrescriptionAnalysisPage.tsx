@@ -55,6 +55,7 @@ import {
   CLINICAL_ALTERNATIVES_MAP_BN,
 } from '@/utils/clinicalTranslations';
 import {
+  buildDynamicCriticalBanner,
   getAlternativeSafetyBadge,
   localizeAlertCode,
   localizeClinicalMessage,
@@ -480,9 +481,13 @@ export const PrescriptionAnalysisPage: React.FC = () => {
         setValue('hba1c', result.patient_context.hba1c);
       }
 
-      // 6. Autofill Conditions / Diagnosis
+      // 6. Autofill Conditions / Diagnosis & Allergies
       if (result.patient_context?.conditions && result.patient_context.conditions.length > 0) {
         setValue('conditions_text', result.patient_context.conditions.join(', '));
+      }
+      const detAllergies = (result.detected_patient as any)?.allergies || result.patient_context?.allergies;
+      if (detAllergies && detAllergies.length > 0) {
+        setValue('allergies_text', detAllergies.join(', '));
       }
 
       // 7. Keep current_meds_text for baseline patient_context.current_medications only
@@ -1146,23 +1151,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                   : 'Critical Safety Alert: High-Risk Prescription Detected'}
               </AlertTitle>
               <AlertDescription className="text-xs text-red-800 dark:text-red-300 mt-1">
-                {isBn
-                  ? (analysisResult.prescription_id?.includes('TRIPLE') || (analysisResult as any).alerts?.some((a: any) => a.code?.includes('TRIPLE'))
-                      ? 'জরুরি সতর্কতা: প্রেসক্রিপশনে উচ্চ রক্তচাপের ওষুধ (Ramipril), পানির ওষুধ (Lasix) এবং ব্যথার ওষুধ (Diclofenac) একত্রে রয়েছে। চিকিৎসাবিজ্ঞানে একে "ট্রিপল হোয়ামি" বলা হয়—যা আকস্মিকভাবে কিডনি অকেজো করে দেয়। ব্যথার ওষুধটি বাদ দিয়ে নিরাপদ বিকল্প ব্যবহার আবশ্যক।'
-                      : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('aspirin') || m.brand_name.toLowerCase().includes('ecospirin'))
-                      ? 'গুরুতর সতর্কতা: ভাইরাল জ্বরে আক্রান্ত শিশুর ক্ষেত্রে অ্যাসপিরিন সেবনে প্রাণঘাতী রে সিন্ড্রোমের মারাত্মক ঝুঁকি রয়েছে। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
-                      : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('rolac') || m.brand_name.toLowerCase().includes('ketorolac') || m.generic_name?.toLowerCase().includes('ketorolac'))
-                      ? 'কিটোরোলাক (Rolac 10) ১৪ দিনের মেয়াদ সর্বোচ্চ সুরক্ষা সীমা অতিক্রম করেছে এবং রোগীর সিকেডি স্টেজ ৩ (eGFR 34.5)-এর ক্ষেত্রে সম্পূর্ণ নিষিদ্ধ। একই সাথে ওলমেসারটান সেবনে তীব্র কিডনি ক্ষতির (AKI) ঝুঁকি বাড়িয়ে দেয়। অনতিবিলম্বে চিকিৎসকের বিকল্প ওষুধ নির্ধারণ প্রয়োজন।'
-                      : analysisResult.clinical_risk?.calibrated_probability_note
-                        ? localizeClinicalMessage(analysisResult.clinical_risk.calibrated_probability_note, i18n.language)
-                        : 'প্রেসক্রিপশনে ঝুঁকিপূর্ণ ওষুধের সংমিশ্রণ পাওয়া গেছে। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা প্রয়োজন।')
-                  : (analysisResult.prescription_id?.includes('TRIPLE')
-                      ? 'Triple Whammy detected: Concomitant ACEi/ARB + Diuretic + NSAID creates high risk of acute kidney injury.'
-                      : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('aspirin') || m.brand_name.toLowerCase().includes('ecospirin'))
-                      ? 'Pediatric Aspirin contraindicated: high risk of fatal Reye syndrome.'
-                      : (analysisResult.extracted_prescription || []).some((m) => m.brand_name.toLowerCase().includes('rolac') || m.brand_name.toLowerCase().includes('ketorolac') || m.generic_name?.toLowerCase().includes('ketorolac'))
-                      ? "Ketorolac (Rolac 10) 14-day duration exceeds safety ceilings and is contraindicated in patient's CKD Stage 3 (eGFR 34.5). Concomitant Olmesartan increases Acute Kidney Injury hazard. Immediate clinician substitution required."
-                      : (analysisResult.clinical_risk?.calibrated_probability_note || 'High-risk medication combination detected. Immediate clinician review required.'))}
+                {buildDynamicCriticalBanner(analysisResult, isBn)}
               </AlertDescription>
             </Alert>
           )}

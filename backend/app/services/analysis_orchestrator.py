@@ -139,14 +139,37 @@ class AnalysisOrchestrator:
             form_raw = item.get("form") or "Tablet"
             strength_raw = item.get("strength") or ""
 
-            # 1. Deterministic Brand Normalization
-            norm_res = self.normalization_service.normalize(brand_token)
+            # 1. Deterministic Brand Normalization (prefer exact brand+strength match if strength given)
+            lookup_token = (
+                f"{brand_token} {strength_raw}".strip()
+                if strength_raw and not any(ch.isdigit() for ch in brand_token)
+                else brand_token
+            )
+            norm_res = self.normalization_service.normalize(lookup_token)
+            if not norm_res.is_matched and lookup_token != brand_token:
+                norm_res = self.normalization_service.normalize(brand_token)
+
             is_verified = norm_res.is_matched
             generic_name = norm_res.generic_name
             resolved_brand_name = norm_res.brand_name if norm_res.is_matched else brand_token
             resolved_strength = norm_res.strength if norm_res.is_matched else None
             resolved_form = norm_res.dosage_form if norm_res.is_matched else None
             resolved_confidence = norm_res.confidence
+
+            # Preserve OCR-extracted strength when catalog matched a different strength of the same brand
+            # (e.g. "Comet 850mg" matched to catalog "Comet 500" / "500 mg" -> keep 850 mg & Metformin)
+            import re as _re
+            ocr_strength_src = strength_raw.strip()
+            if not ocr_strength_src:
+                m_str = _re.search(r"(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?\s*(?:mg|g|ml|mcg|iu|%))", brand_token, _re.IGNORECASE)
+                if m_str:
+                    ocr_strength_src = m_str.group(1).strip()
+            if ocr_strength_src and resolved_strength:
+                ocr_nums = _re.findall(r"\d+(?:\.\d+)?", ocr_strength_src)
+                cat_nums = _re.findall(r"\d+(?:\.\d+)?", resolved_strength)
+                if ocr_nums and cat_nums and ocr_nums != cat_nums:
+                    resolved_strength = ocr_strength_src
+                    resolved_brand_name = brand_token
 
             # 2. If brand didn't match, verify AI's generic guess against canonical catalog/registry
             if not is_verified:

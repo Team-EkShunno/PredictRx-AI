@@ -114,16 +114,21 @@ class InteractionService:
                 match = self.repo.find_interaction(g1, g2)
                 if match:
                     reported_pairs.add(pair_key)
+                    mech_text = match.mechanism
+                    rec_text = match.management_recommendation
+                    if "esomeprazole" in (g1, g2) and "esomeprazole" not in mech_text.lower():
+                        mech_text = mech_text.replace("Omeprazole", "Esomeprazole").replace("omeprazole", "esomeprazole")
+                        rec_text = rec_text.replace("Omeprazole", "Esomeprazole").replace("omeprazole", "esomeprazole")
                     results.append(
                         DrugInteractionSchema(
                             id=str(match.id),
                             drug_a=g1.title(),
                             drug_b=g2.title(),
                             severity=match.severity.upper(),
-                            mechanism=match.mechanism,
+                            mechanism=mech_text,
                             clinical_significance=match.clinical_effect,
                             evidence_source=f"PredictRx Matrix ({match.evidence_level})",
-                            recommended_action=match.management_recommendation,
+                            recommended_action=rec_text,
                             management_protocol="Clinical Review Required",
                         )
                     )

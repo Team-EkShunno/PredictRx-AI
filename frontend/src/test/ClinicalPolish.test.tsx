@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { BanglaPatientCompanion } from '@/components/clinical/BanglaPatientCompanion';
 import {
+  buildDynamicCriticalBanner,
   getAlternativeSafetyBadge,
   localizeShapFeatureName,
 } from '@/utils/clinicalLocalization';
@@ -74,5 +75,32 @@ describe('Post-smoke clinical polish', () => {
       />
     );
     expect(screen.getByText(/Clinician Approved Explanation: Dr\. Karim/i)).toBeInTheDocument();
+  });
+
+  it('builds dynamic critical banner without leaking 34.5 or Olmesartan and detects Allergy-Safe badge', () => {
+    const bannerBn = buildDynamicCriticalBanner(
+      {
+        patient_context: { egfr: 28 },
+        clinical_risk: {
+          calibrated_probability_note:
+            'High acute complication probability (88%). Immediate clinical intervention advised.',
+        },
+        prescription_level_alerts: [],
+      },
+      true
+    );
+    expect(bannerBn).toContain('28');
+    expect(bannerBn).toContain('স্টেজ 4');
+    expect(bannerBn).not.toContain('34.5');
+    expect(bannerBn).not.toContain('ওলমেসার্টান');
+
+    const allergyAlt = {
+      original_generic: 'Amoxicillin',
+      alternative_generic: 'Azithromycin',
+      clinical_rationale: 'Penicillin allergy cross-reactivity risk.',
+      safety_benefit: 'Avoids anaphylaxis and beta-lactam hypersensitivity.',
+    };
+    expect(getAlternativeSafetyBadge(allergyAlt, false)).toBe('Allergy-Safe');
+    expect(getAlternativeSafetyBadge(allergyAlt, true)).toBe('অ্যালার্জি-নিরাপদ (Allergy-safe)');
   });
 });

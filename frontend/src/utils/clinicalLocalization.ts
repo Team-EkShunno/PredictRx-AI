@@ -299,6 +299,9 @@ export function getAlternativeSafetyBadge(
   isBn: boolean
 ): string {
   const text = `${alt.original_generic || ''} ${alt.alternative_generic || ''} ${alt.clinical_rationale || ''} ${alt.safety_benefit || ''}`.toLowerCase();
+  if (/allerg|penicillin|beta-lactam|anaphylaxis|hypersensitiv/.test(text)) {
+    return isBn ? 'অ্যালার্জি-নিরাপদ (Allergy-safe)' : 'Allergy-Safe';
+  }
   if (/cyp2c19|clopidogrel|antiplatelet|stent|pantoprazole/.test(text)) {
     return isBn ? 'কার্ডিও-নিরাপদ (CYP2C19-safe)' : 'CYP2C19-Safe';
   }
@@ -309,6 +312,49 @@ export function getAlternativeSafetyBadge(
     return isBn ? 'পাকস্থলী-বান্ধব (GI-safe)' : 'GI-Safer';
   }
   return isBn ? 'নিরাপদ বিকল্প (Safer Option)' : 'Safer Alternative';
+}
+
+export function buildDynamicCriticalBanner(
+  analysisResult: {
+    patient_context?: { egfr?: number | null };
+    clinical_risk?: { calibrated_probability_note?: string | null };
+    prescription_level_alerts?: Array<{ severity?: string; message?: string }>;
+  },
+  isBn: boolean
+): string {
+  const lang = isBn ? 'bn' : 'en';
+  const egfr = analysisResult.patient_context?.egfr;
+  const note = analysisResult.clinical_risk?.calibrated_probability_note;
+  const topCriticalAlert = (analysisResult.prescription_level_alerts || []).find(
+    (a) => (a.severity || '').toUpperCase() === 'CRITICAL' && a.message
+  );
+
+  const parts: string[] = [];
+  if (note) {
+    parts.push(localizeClinicalMessage(note, lang));
+  }
+  if (typeof egfr === 'number' && egfr < 60) {
+    const stage = egfr < 15 ? 5 : egfr < 30 ? 4 : 3;
+    const egfrPart = isBn
+      ? `রোগীর সিকেডি স্টেজ ${stage} (eGFR ${egfr} mL/min) বিবেচনায় উচ্চ-ঝুঁকিপূর্ণ ওষুধ অবিলম্বে পর্যালোচনা প্রয়োজন।`
+      : `Patient CKD Stage ${stage} (eGFR ${egfr} mL/min) requires immediate review of nephrotoxic or renally cleared medications.`;
+    if (!parts.some((p) => p.includes(String(egfr)))) {
+      parts.push(egfrPart);
+    }
+  }
+  if (topCriticalAlert?.message) {
+    const localizedAlert = localizeClinicalMessage(topCriticalAlert.message, lang);
+    if (!parts.some((p) => p.includes(localizedAlert))) {
+      parts.push(localizedAlert);
+    }
+  }
+
+  if (parts.length > 0) {
+    return parts.join(' ');
+  }
+  return isBn
+    ? 'প্রেসক্রিপশনে ঝুঁকিপূর্ণ ওষুধের সংমিশ্রণ পাওয়া গেছে। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা প্রয়োজন।'
+    : 'High-risk medication combination detected. Immediate clinician review required.';
 }
 
 export function localizeDdiText(text: string | undefined | null, lang?: string): string {

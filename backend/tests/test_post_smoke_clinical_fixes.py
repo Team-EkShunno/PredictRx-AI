@@ -100,3 +100,42 @@ def test_bangla_companion_maps_naproxen_purpose():
     ]
     companion = svc.generate(patient, meds)
     assert companion.medicines[0].purpose_bengali == "ব্যথা ও প্রদাহ কমাতে"
+
+
+def test_comet_850_preserves_ocr_strength_and_amoxicillin_purpose(client, db_session):
+    from app.services.analysis_orchestrator import AnalysisOrchestrator
+
+    orchestrator = AnalysisOrchestrator(db_session)
+    res = orchestrator.analyze(
+        raw_medications=[
+            {
+                "brand_name": "Comet 850mg",
+                "dosage_raw": "1+0+1",
+                "duration_raw": "30 days",
+                "timing_raw": "After Meal",
+            },
+            {
+                "brand_name": "Moxacil 500mg",
+                "dosage_raw": "1+1+1",
+                "duration_raw": "7 days",
+                "timing_raw": "After Meal",
+            },
+        ],
+        patient_context=PatientContextSchema(name="Stress Test", age=55, gender="Male", egfr=28.0),
+    )
+
+    comet = res.extracted_prescription[0]
+    assert comet.generic_name and "metformin" in comet.generic_name.lower()
+    assert "850" in (comet.strength or "")
+    assert "500" not in (comet.strength or "")
+
+    moxacil_bn = res.bangla_companion.medicines[1]
+    assert moxacil_bn.purpose_bengali == "ব্যাকটেরিয়াল সংক্রমণ (ইনফেকশন) নিরাময়ে"
+
+
+def test_clopidogrel_esomeprazole_mechanism_names_esomeprazole(client, db_session):
+    svc = InteractionService(db_session)
+    hits = svc.evaluate_interactions(["Clopidogrel", "Esomeprazole"])
+    assert len(hits) >= 1
+    ppi_hit = next(h for h in hits if "cyp2c19" in (h.mechanism or "").lower())
+    assert "esomeprazole" in (ppi_hit.mechanism or "").lower()
