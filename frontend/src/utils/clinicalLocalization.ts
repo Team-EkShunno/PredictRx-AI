@@ -170,7 +170,11 @@ export function localizeClinicalMessage(message: string, lang?: string): string 
     return `তীব্র জটিলতার উচ্চ ঝুঁকি (${highProbMatch[1]})। তাৎক্ষণিক চিকিৎসকের পর্যালোচনা ও হস্তক্ষেপ প্রয়োজন।`;
   }
 
-  // Ketorolac 5-day ceiling
+  // Ketorolac 5-day ceiling (both 'exceeds' and 'Strict ceiling is 5 days' variants)
+  const rolacStrict = trimmed.match(/Ketorolac\s+prescribed\s+for\s+(\d+)\s+days?\.\s*Strict\s+ceiling\s+is\s+5\s+days\.?/i);
+  if (rolacStrict) {
+    return `কিটোরোলাক ${rolacStrict[1]} দিনের জন্য নির্ধারিত হয়েছে। গ্যাস্ট্রিক রক্তক্ষরণ ও তীব্র কিডনি বিকলের ঝুঁকির কারণে সর্বোচ্চ নিরাপদ সীমা ৫ দিন।`;
+  }
   const ketoDur = trimmed.match(/Ketorolac.*?(\d+)\s*days?.*exceeds.*5-?day/i);
   if (ketoDur) {
     return `কিটোরোলাকের মেয়াদ (${ketoDur[1]} দিন) সর্বোচ্চ ৫ দিনের নিরাপত্তা সীমা অতিক্রম করেছে — তীব্র কিডনি ক্ষতি (AKI) ও গ্যাস্ট্রিক রক্তক্ষরণের উচ্চ ঝুঁকি।`;
@@ -205,6 +209,12 @@ export function localizeClinicalMessage(message: string, lang?: string): string 
   // Triple Whammy alert
   if (/triple whammy|31%\s*to\s*80%|acute kidney injury.*hemodialysis/i.test(trimmed)) {
     return 'ট্রিপল হোয়ামি সংঘাত (ACEi/ARB + Diuretic + NSAID): তীব্র কিডনি ক্ষতি (AKI) ও জরুরি ডায়ালাইসিসের ঝুঁকি ৩১% থেকে ৮০% পর্যন্ত বৃদ্ধি পায় (KDIGO 2024)।';
+  }
+
+  // Reuse DDI translator for top alert banner DDI messages
+  const ddiLocalized = localizeDdiText(trimmed, lang);
+  if (ddiLocalized !== trimmed) {
+    return ddiLocalized;
   }
 
   // Fallback to existing translator
@@ -411,6 +421,9 @@ export function localizeAlternativeRationale(text: string | undefined | null, la
   if (!text) return '';
   if (!isBangla(lang)) return text;
   const t = text.trim();
+  if (/paracetamol provides analgesia without prostaglandin-mediated renal vasoconstriction/i.test(t)) {
+    return 'প্যারাসিটামল প্রোস্টাগ্ল্যান্ডিন-জনিত কিডনির রক্তনালী সংকোচন ছাড়াই কার্যকর ব্যথা উপশম দেয়।';
+  }
   if (/ketorolac.*contraindicated.*renal|modified-release paracetamol/i.test(t)) {
     return 'কিডনি রোগে এবং ৫ দিনের বেশি মেয়াদে কিটোরোলাক নিষিদ্ধ (AKI ও গ্যাস্ট্রিক রক্তক্ষরণের ঝুঁকি)। পরিমিত মাত্রার প্যারাসিটামল কিডনির প্রোস্টাগ্ল্যান্ডিন ক্ষতিগ্রস্ত না করেই ব্যথা কমায়।';
   }
@@ -433,6 +446,12 @@ export function localizeAlternativeBenefit(text: string | undefined | null, lang
   if (!text) return '';
   if (!isBangla(lang)) return text;
   const t = text.trim();
+  if (/protects residual nephron perfusion in ckd/i.test(t)) {
+    return 'সিকেডি (CKD) রোগীদের অবশিষ্ট নেফ্রনের রক্ত সঞ্চালন সুরক্ষিত রাখে।';
+  }
+  if (/maintains glycemic control safely in severe renal impairment/i.test(t)) {
+    return 'গুরুতর কিডনি বৈকল্যেও নিরাপদভাবে রক্তের শর্করা নিয়ন্ত্রণ করে।';
+  }
   if (/renal-sparing.*prostaglandin|preserves renal plasma flow/i.test(t)) {
     return 'কিডনি-বান্ধব; কিডনির রক্তনালীর প্রোস্টাগ্ল্যান্ডিনে বাধা দেয় না এবং গ্যাস্ট্রিক রক্তক্ষরণ প্রতিরোধ করে।';
   }
@@ -477,6 +496,27 @@ export function localizeDdiText(text: string | undefined | null, lang?: string):
       'তীব্র অভ্যন্তরীণ ও গ্যাস্ট্রিক রক্তক্ষরণের ঝুঁকি; শুধুমাত্র সুনির্দিষ্ট কার্ডিওলজি/হেমাটোলজি নির্দেশনায় ব্যবহার্য।',
     'Avoid dual anticoagulant + antiplatelet therapy unless clearly indicated by cardiology/hematology; monitor INR closely and add PPI gastroprotection.':
       'সুনির্দিষ্ট নির্দেশনা ছাড়া ডুয়াল অ্যান্টিকোয়াগুল্যান্ট + অ্যান্টিপ্লাটিলেট এড়িয়ে চলুন; নিয়মিত INR পরীক্ষা এবং PPI গ্যাস্ট্রোপ্রোটেকশন নিশ্চিত করুন।',
+    // Ketorolac + Aspirin
+    'Both agents competitively bind COX-1; combined use diminishes aspirin cardioprotection while multiplying GI mucosal erosion.':
+      'উভয় ওষুধই COX-1 এনজাইমে প্রতিযোগিতা করে; একসাথে সেবনে অ্যাসপিরিনের হৃদরোগ সুরক্ষা কমে যায় এবং পাকস্থলীর ঝিল্লির ক্ষয় বহুগুণ বাড়ে।',
+    'Synergistic inhibition of platelet COX-1 and gastric mucosal prostaglandins, drastically raising gastrointestinal perforation, ulceration, and catastrophic bleeding.':
+      'প্লেটলেট COX-1 ও পাকস্থলীর সুরক্ষামূলক প্রোস্টাগ্ল্যান্ডিন একত্রে বাধাগ্রস্ত হওয়ায় গ্যাস্ট্রিক আলসার, ছিদ্র এবং ভয়াবহ রক্তক্ষরণের ঝুঁকি চরমভাবে বাড়ে।',
+    'Strictly contraindicated by DGDA, BNF, and FDA black box warning. Discontinue Ketorolac immediately.':
+      'DGDA, BNF এবং FDA ব্ল্যাক বক্স সতর্কতা অনুযায়ী সম্পূর্ণ নিষিদ্ধ। অবিলম্বে কিটোরোলাক বন্ধ করুন।',
+    // Metformin + Ketorolac
+    'NSAID-induced acute decline in renal glomerular clearance leads to systemic toxic accumulation of biguanides.':
+      'NSAID-জনিত কিডনির ছাঁকন ক্ষমতা হঠাৎ কমে যাওয়ায় শরীরে বিগুয়ানাইড (মেটফরমিন) বিষাক্ত মাত্রায় জমে যায়।',
+    'Heightened risk of Metformin-Associated Lactic Acidosis (MALA) and acute toxic nephropathy.':
+      'মেটফরমিন-জনিত মারাত্মক ল্যাকটিক অ্যাসিডোসিস (MALA) এবং তীব্র কিডনি বিষক্রিয়ার উচ্চ ঝুঁকি।',
+    'Hold metformin or switch analgesia to paracetamol if renal function or eGFR fluctuates below 45 mL/min.':
+      'কিডনি ফাংশন বা eGFR 45 mL/min-এর নিচে নামলে মেটফরমিন স্থগিত রাখুন অথবা ব্যথানাশক হিসেবে প্যারাসিটামল ব্যবহার করুন।',
+    // Warfarin + Aspirin
+    'Synergistic inhibition of coagulation factors and platelet aggregation with direct gastric mucosal erosion.':
+      'রক্ত জমাট বাঁধার ফ্যাক্টর ও প্লেটলেট একত্রে বাধাগ্রস্ত হওয়া এবং পাকস্থলীর ঝিল্লির সরাসরি ক্ষয়।',
+    'Severe gastrointestinal and systemic hemorrhagic complications with catastrophic bleeding hazard.':
+      'গুরুতর গ্যাস্ট্রিক ও সিস্টেমিক রক্তক্ষরণ এবং প্রাণঘাতী রক্তপাতের উচ্চ ঝুঁকি।',
+    'Strictly contraindicated without specialized hematology justification and co-prescription of PPI gastroprotection.':
+      'বিশেষজ্ঞ হেমাটোলজি পরামর্শ এবং PPI গ্যাস্ট্রোপ্রোটেকশন ছাড়া এই সংমিশ্রণ সম্পূর্ণ নিষিদ্ধ।',
   };
   if (map[trimmed]) return map[trimmed];
 

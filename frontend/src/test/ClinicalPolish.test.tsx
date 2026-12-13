@@ -135,5 +135,42 @@ describe('Post-smoke clinical polish', () => {
         'bn'
       )
     ).toContain('দ্বৈত অ্যান্টিথ্রম্বোটিক');
+
+    // New 12-drug stress test strings
+    expect(
+      localizeClinicalMessage(
+        'Ketorolac prescribed for 12 days. Strict ceiling is 5 days due to GI bleed and AKI risk.',
+        'bn'
+      )
+    ).toBe(
+      'কিটোরোলাক 12 দিনের জন্য নির্ধারিত হয়েছে। গ্যাস্ট্রিক রক্তক্ষরণ ও তীব্র কিডনি বিকলের ঝুঁকির কারণে সর্বোচ্চ নিরাপদ সীমা ৫ দিন।'
+    );
+
+    expect(
+      localizeClinicalMessage(
+        'Ketorolac Tromethamine + Aspirin: Synergistic inhibition of platelet COX-1 and gastric mucosal prostaglandins, drastically raising gastrointestinal perforation, ulceration, and catastrophic bleeding.',
+        'bn'
+      )
+    ).toContain('প্লেটলেট COX-1');
+
+    expect(
+      localizeDdiText(
+        'NSAID-induced acute decline in renal glomerular clearance leads to systemic toxic accumulation of biguanides.',
+        'bn'
+      )
+    ).toContain('বিগুয়ানাইড');
+
+    expect(
+      localizeAlternativeRationale(
+        'Paracetamol provides analgesia without prostaglandin-mediated renal vasoconstriction.',
+        'bn'
+      )
+    ).toContain('প্যারাসিটামল');
+    expect(
+      localizeAlternativeBenefit('Protects residual nephron perfusion in CKD.', 'bn')
+    ).toContain('সিকেডি');
+    expect(
+      localizeAlternativeBenefit('Maintains glycemic control safely in severe renal impairment.', 'bn')
+    ).toContain('রক্তের শর্করা');
   });
 });
