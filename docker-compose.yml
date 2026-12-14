@@ -50,7 +50,6 @@ services:
       predictrx-redis:
         condition: service_healthy
     environment:
-      PORT: 8000
       POSTGRES_SERVER: predictrx-postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-predictrx_user}
@@ -62,10 +61,17 @@ services:
       REQUIRE_AUTH_FOR_PHI: ${REQUIRE_AUTH_FOR_PHI:-false}
       ENVIRONMENT: ${ENVIRONMENT:-production}
       DEBUG: "false"
+      PORT: "8000"
       BACKEND_CORS_ORIGINS: '["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:3000", "http://localhost:8000"]'
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      GEMINI_FALLBACK_MODEL: ${GEMINI_FALLBACK_MODEL:-gemini-2.5-pro}
+      VISION_TIER_TIMEOUT_SECONDS: ${VISION_TIER_TIMEOUT_SECONDS:-30.0}
+      GITHUB_MODELS_TOKEN: ${GITHUB_MODELS_TOKEN:-}
+      GITHUB_MODELS_MODEL: ${GITHUB_MODELS_MODEL:-gpt-4o}
+      GITHUB_MODELS_FALLBACK_MODEL: ${GITHUB_MODELS_FALLBACK_MODEL:-openai/gpt-4o-mini}
+      GITHUB_MODELS_ENDPOINT: ${GITHUB_MODELS_ENDPOINT:-https://models.inference.ai.azure.com/chat/completions}
       REDIS_URL: ${REDIS_URL:-redis://predictrx-redis:6379/0}
     ports:
       - "8000:8000"
@@ -97,7 +103,7 @@ services:
     networks:
       - predictrx_network
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/health || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
