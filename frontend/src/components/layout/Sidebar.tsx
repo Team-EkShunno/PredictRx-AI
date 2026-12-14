@@ -70,6 +70,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badgeText: isBn ? 'অডিও' : 'AUDIO',
     },
     {
+      name: t('sidebar.docs', { ns: 'navigation', defaultValue: 'System Documentation' }),
+      path: '/docs',
+      icon: Documentation,
+    },
+    {
       name: t('sidebar.settings', { ns: 'navigation', defaultValue: 'System Settings' }),
       path: '/settings',
       icon: Settings,

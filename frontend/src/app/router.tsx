@@ -44,6 +44,10 @@ const BanglaCompanionPage = lazy(() =>
     default: m.BanglaCompanionPage,
   }))
 );
+const DocsPage = lazy(() =>
+  import('@/features/docs/DocumentationPortalPage').then((m) => ({ default: m.DocsPage }))
+);
+
 const SettingsPage = lazy(() =>
   import('@/features/settings/SettingsPage').then((m) => ({ default: m.SettingsPage }))
 );
@@ -177,6 +181,22 @@ export const router = createBrowserRouter([
         element: (
           <Suspense fallback={<PageLoader />}>
             <BanglaCompanionPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'docs',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <DocsPage />
+          </Suspense>
+        ),
+      },
+      {
+        path: 'documentation',
+        element: (
+          <Suspense fallback={<PageLoader />}>
+            <DocsPage />
           </Suspense>
         ),
       },
