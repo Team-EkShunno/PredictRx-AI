@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/app/providers/AuthProvider';
 import { PRESET_DEMO_CLINICIANS } from '@/services/authService';
+import { toast } from 'sonner';
 import {
   UserCheck,
   UserPlus,
@@ -29,7 +30,7 @@ import {
 
 export function AuthModal() {
   const { i18n } = useTranslation();
-  const isBn = i18n.language === 'bn';
+  const isBn = Boolean(i18n.language && i18n.language.toLowerCase().startsWith('bn'));
 
   const {
     isAuthModalOpen,
@@ -62,14 +63,33 @@ export function AuthModal() {
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!regName.trim() || !regEmail.trim()) return;
+    if (regName.trim().length < 2) {
+      toast.error(isBn ? 'নিবন্ধন ব্যর্থ' : 'Registration Failed', {
+        description: isBn ? 'পুরো নাম কমপক্ষে ২ অক্ষরের হতে হবে।' : 'Full name must be at least 2 characters.',
+      });
+      return;
+    }
+    if (!regEmail.trim()) {
+      toast.error(isBn ? 'নিবন্ধন ব্যর্থ' : 'Registration Failed', {
+        description: isBn ? 'একটি সঠিক ইমেইল ঠিকানা দিন।' : 'Please enter a valid email address.',
+      });
+      return;
+    }
+    if (regPassword.length < 8) {
+      toast.error(isBn ? 'নিবন্ধন ব্যর্থ' : 'Registration Failed', {
+        description: isBn
+          ? 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'
+          : 'Password must be at least 8 characters long.',
+      });
+      return;
+    }
     await register({
-      full_name: regName,
+      full_name: regName.trim(),
       bmdc_number: regBmdc.trim() || undefined,
       role: regRole,
       department: regDept.trim() || (regRole === 'doctor' ? 'Clinical Medicine' : 'Pharmacovigilance'),
-      email: regEmail,
-      password: regPassword || 'Doctor123!',
+      email: regEmail.trim(),
+      password: regPassword,
       preferred_language: isBn ? 'bn' : 'en',
     });
   };
@@ -283,13 +303,28 @@ export function AuthModal() {
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-xs font-medium text-foreground flex items-center space-x-1">
-                    <Lock className="h-3 w-3 text-muted-foreground" />
-                    <span>{isBn ? 'পাসওয়ার্ড' : 'Password'}</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-1">
+                    <label className="text-xs font-medium text-foreground flex items-center space-x-1">
+                      <Lock className="h-3 w-3 text-muted-foreground" />
+                      <span>{isBn ? 'পাসওয়ার্ড' : 'Password'}</span>
+                    </label>
+                    <span
+                      className={`text-[10px] font-medium ${
+                        regPassword.length >= 8
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      {regPassword.length >= 8
+                        ? (isBn ? '✓ ৮+ অক্ষর পূর্ণ' : '✓ 8+ chars')
+                        : (isBn ? 'কমপক্ষে ৮ অক্ষর' : 'Min. 8 chars')}
+                    </span>
+                  </div>
                   <Input
                     type="password"
-                    placeholder="••••••••"
+                    minLength={8}
+                    required
+                    placeholder={isBn ? 'কমপক্ষে ৮ অক্ষর দিন' : 'Minimum 8 characters'}
                     value={regPassword}
                     onChange={(e) => setRegPassword(e.target.value)}
                     className="h-9 text-xs"

@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   authService,
   ClinicianUser,
@@ -28,6 +29,9 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const { i18n } = useTranslation();
+  const isBn = Boolean(i18n.language && i18n.language.toLowerCase().startsWith('bn'));
+
   const [user, setUser] = useState<ClinicianUser | null>(() => authService.getCurrentUser());
   const [token, setToken] = useState<string | null>(() => authService.getToken());
   const [isLoading, setIsLoading] = useState<boolean>(false);
@@ -51,13 +55,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(loggedUser);
       setToken(authService.getToken());
       setIsAuthModalOpen(false);
-      toast.success(`স্বাগতম, ${loggedUser.full_name}!`, {
-        description: `সফলভাবে লগইন করা হয়েছে (${loggedUser.role === 'doctor' ? 'চিকিৎসক' : 'ফার্মাসিস্ট'})`,
+      toast.success(isBn ? `স্বাগতম, ${loggedUser.full_name}!` : `Welcome, ${loggedUser.full_name}!`, {
+        description: isBn
+          ? `সফলভাবে লগইন করা হয়েছে (${loggedUser.role === 'doctor' ? 'চিকিৎসক' : 'ফার্মাসিস্ট'})`
+          : `Signed in successfully (${loggedUser.role === 'doctor' ? 'Doctor' : 'Pharmacist'})`,
       });
       return loggedUser;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করুন।';
-      toast.error('লগইন ব্যর্থ', { description: msg });
+      const fallbackMsg = isBn ? 'লগইন ব্যর্থ হয়েছে। তথ্য যাচাই করুন।' : 'Sign in failed. Please check your credentials.';
+      const msg = err instanceof Error && err.message ? err.message : fallbackMsg;
+      toast.error(isBn ? 'লগইন ব্যর্থ' : 'Sign In Failed', { description: msg });
       throw err;
     } finally {
       setIsLoading(false);
@@ -71,13 +78,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(registeredUser);
       setToken(authService.getToken());
       setIsAuthModalOpen(false);
-      toast.success(`অভিনন্দন, ${registeredUser.full_name}!`, {
-        description: 'আপনার চিকিৎসক প্রোফাইল সফলভাবে নিবন্ধিত হয়েছে।',
+      toast.success(isBn ? `অভিনন্দন, ${registeredUser.full_name}!` : `Welcome aboard, ${registeredUser.full_name}!`, {
+        description: isBn
+          ? 'আপনার চিকিৎসক প্রোফাইল সফলভাবে নিবন্ধিত হয়েছে।'
+          : 'Your clinician profile has been registered successfully.',
       });
       return registeredUser;
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'নিবন্ধন সম্পন্ন করা যায়নি।';
-      toast.error('নিবন্ধন ব্যর্থ', { description: msg });
+      const fallbackMsg = isBn ? 'নিবন্ধন সম্পন্ন করা যায়নি।' : 'Registration could not be completed.';
+      const msg = err instanceof Error && err.message ? err.message : fallbackMsg;
+      toast.error(isBn ? 'নিবন্ধন ব্যর্থ' : 'Registration Failed', { description: msg });
       throw err;
     } finally {
       setIsLoading(false);
@@ -93,8 +103,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     authService.logout();
     setUser(null);
     setToken(null);
-    toast.info('লগআউট সম্পন্ন হয়েছে', {
-      description: 'চিকিৎসক সেশন সফলভাবে সমাপ্ত হয়েছে।',
+    toast.info(isBn ? 'লগআউট সম্পন্ন হয়েছে' : 'Signed Out', {
+      description: isBn
+        ? 'চিকিৎসক সেশন সফলভাবে সমাপ্ত হয়েছে।'
+        : 'Clinician session ended successfully.',
     });
   };
 

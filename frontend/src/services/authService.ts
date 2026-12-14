@@ -77,6 +77,63 @@ const USER_STORAGE_KEY = 'predictrx_user';
 const TOKEN_STORAGE_KEY = 'predictrx_token';
 const REGISTERED_USERS_KEY = 'predictrx_registered_users';
 
+function isBanglaLocale(): boolean {
+  try {
+    return (localStorage.getItem('predictrx_language') || 'en').toLowerCase().startsWith('bn');
+  } catch {
+    return false;
+  }
+}
+
+export function extractAuthErrorMessage(err: unknown, isBn = isBanglaLocale()): string {
+  const axiosErr = err as {
+    response?: {
+      status?: number;
+      data?: {
+        message?: string;
+        detail?: string | Array<{ loc?: unknown[]; msg?: string }>;
+        error?: { message?: string; details?: Array<{ field?: string; message?: string }> };
+      };
+    };
+    message?: string;
+  };
+
+  const data = axiosErr?.response?.data;
+  if (data) {
+    // 1. Custom PredictRx validation_exception_handler format
+    if (Array.isArray(data.error?.details) && data.error.details.length > 0) {
+      const first = data.error.details[0];
+      if (first?.message) return first.message;
+    }
+    // 2. Standard FastAPI 422 detail array
+    if (Array.isArray(data.detail) && data.detail.length > 0) {
+      const first = data.detail[0];
+      const field = Array.isArray(first?.loc) ? String(first.loc[first.loc.length - 1] || '') : '';
+      if (field === 'password') {
+        return isBn
+          ? 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।'
+          : 'Password must be at least 8 characters long.';
+      }
+      if (first?.msg) {
+        return field ? `${field}: ${first.msg}` : first.msg;
+      }
+    }
+    if (typeof data.detail === 'string' && data.detail.trim()) {
+      return data.detail;
+    }
+    if (typeof data.message === 'string' && data.message.trim()) {
+      return data.message;
+    }
+  }
+
+  if (err instanceof Error && err.message && !err.message.includes('status code 422')) {
+    return err.message;
+  }
+  return isBn
+    ? 'অনুরোধটি যাচাই করা যায়নি। অনুগ্রহ করে তথ্যগুলো পরীক্ষা করুন।'
+    : 'Validation failed. Please check your entered details.';
+}
+
 function getLocalRegisteredUsers(): ClinicianUser[] {
   try {
     const raw = localStorage.getItem(REGISTERED_USERS_KEY);
@@ -147,7 +204,7 @@ export const authService = {
       }
     } catch (apiErr) {
       if (!ENABLE_MOCK_FALLBACK) {
-        throw apiErr;
+        throw new Error(extractAuthErrorMessage(apiErr));
       }
       console.warn('Backend login unavailable, activating intelligent clinician offline fallback');
     }
@@ -211,7 +268,7 @@ export const authService = {
       }
     } catch (apiErr) {
       if (!ENABLE_MOCK_FALLBACK) {
-        throw apiErr;
+        throw new Error(extractAuthErrorMessage(apiErr));
       }
       console.warn('Backend register unavailable, creating local offline clinician profile');
     }
