@@ -36,6 +36,7 @@ import { Progress } from '@/components/ui/progress';
 import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ShapWaterfallChart } from '@/components/clinical/ShapWaterfallChart';
+import { ClinicalKnowledgeGraph } from '@/components/clinical/ClinicalKnowledgeGraph';
 import { RiskGaugeCard } from '@/components/clinical/RiskGaugeCard';
 import { BanglaPatientCompanion } from '@/components/clinical/BanglaPatientCompanion';
 import { ClinicianReviewModal } from '@/components/clinical/ClinicianReviewModal';
@@ -1684,6 +1685,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                     features={analysisResult.clinical_risk.shap_features || []}
                     isDemo={Boolean(analysisResult.clinical_risk.is_synthetic_demo)}
                   />
+                  <ClinicalKnowledgeGraph result={analysisResult} />
                 </>
               )}
             </TabsContent>
