@@ -15,39 +15,53 @@ interface ThemeProviderState {
 }
 
 const initialState: ThemeProviderState = {
-  theme: 'system',
+  theme: 'dark',
   setTheme: () => null,
-  isDark: false,
+  isDark: true,
 };
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 
+function resolveEffectiveTheme(theme: Theme): 'dark' | 'light' {
+  if (theme === 'system') {
+    if (typeof window !== 'undefined' && window.matchMedia) {
+      return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return 'dark';
+  }
+  return theme;
+}
+
 export function ThemeProvider({
   children,
-  defaultTheme = 'light',
+  defaultTheme = 'dark',
   storageKey = 'predictrx-ui-theme',
   ...props
 }: ThemeProviderProps) {
   const [theme, setTheme] = useState<Theme>(() => {
+    let initial: Theme = defaultTheme;
     try {
-      return (localStorage.getItem(storageKey) as Theme) || defaultTheme;
+      const saved = localStorage.getItem(storageKey) as Theme | null;
+      if (saved === 'dark' || saved === 'light' || saved === 'system') {
+        initial = saved;
+      }
     } catch {
-      return defaultTheme;
+      initial = defaultTheme;
     }
+    if (typeof window !== 'undefined' && window.document?.documentElement) {
+      const root = window.document.documentElement;
+      root.classList.remove('light', 'dark');
+      root.classList.add(resolveEffectiveTheme(initial));
+    }
+    return initial;
   });
 
-  const [isDark, setIsDark] = useState(false);
+  const [isDark, setIsDark] = useState<boolean>(() => resolveEffectiveTheme(theme) === 'dark');
 
   useEffect(() => {
     const root = window.document.documentElement;
     root.classList.remove('light', 'dark');
-
-    let effectiveTheme = theme;
-    if (theme === 'system') {
-      const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-      effectiveTheme = systemTheme;
-    }
-
+    const effectiveTheme = resolveEffectiveTheme(theme);
     root.classList.add(effectiveTheme);
     setIsDark(effectiveTheme === 'dark');
   }, [theme]);

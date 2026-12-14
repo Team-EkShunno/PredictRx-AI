@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
-import i18n, { setLanguage, getCurrentLanguage } from '@/i18n';
+import i18n, { DEFAULT_LANGUAGE, getInitialLanguage, setLanguage, getCurrentLanguage } from '@/i18n';
 import { LanguageToggle } from '@/components/layout/LanguageToggle';
 import {
   formatDate,
@@ -56,13 +56,19 @@ describe('Bilingual Internationalization (i18n) System', () => {
       expect(localStorage.getItem('predictrx_language')).toBe('en');
     });
 
-    it('falls back to English if an unsupported language code is provided', async () => {
+    it('defaults to Bangla on fresh boot when localStorage is empty', () => {
+      localStorage.clear();
+      expect(DEFAULT_LANGUAGE).toBe('bn');
+      expect(getInitialLanguage()).toBe('bn');
+    });
+
+    it('falls back to Bangla if an unsupported language code is provided', async () => {
       await act(async () => {
         await setLanguage('fr' as any);
       });
 
-      expect(getCurrentLanguage()).toBe('en');
-      expect(document.documentElement.lang).toBe('en');
+      expect(getCurrentLanguage()).toBe('bn');
+      expect(document.documentElement.lang).toBe('bn');
     });
   });
 

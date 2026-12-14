@@ -1,5 +1,15 @@
 import '@testing-library/jest-dom/vitest';
 
+// Existing UI/clinical test suites were written assuming English as the test environment language.
+// Fresh-boot Bangla/Dark defaults are verified explicitly in i18n.test.tsx & DefaultPreferences.test.tsx.
+try {
+  if (typeof localStorage !== 'undefined' && !localStorage.getItem('predictrx_language')) {
+    localStorage.setItem('predictrx_language', 'en');
+  }
+} catch {
+  // Ignore storage errors
+}
+
 // Mock window.matchMedia for responsive/theme hooks
 Object.defineProperty(window, 'matchMedia', {
   writable: true,

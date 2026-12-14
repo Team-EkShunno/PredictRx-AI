@@ -29,7 +29,7 @@ import bnValidation from './locales/bn/validation.json';
 
 export const SUPPORTED_LANGUAGES = ['en', 'bn'] as const;
 export type SupportedLanguage = (typeof SUPPORTED_LANGUAGES)[number];
-export const DEFAULT_LANGUAGE: SupportedLanguage = 'en';
+export const DEFAULT_LANGUAGE: SupportedLanguage = 'bn';
 export const STORAGE_KEY = 'predictrx_language';
 
 export const resources = {
@@ -78,7 +78,7 @@ const initialLang = getInitialLanguage();
 i18n.use(initReactI18next).init({
   resources,
   lng: initialLang,
-  fallbackLng: DEFAULT_LANGUAGE,
+  fallbackLng: ['bn', 'en'],
   defaultNS: 'common',
   ns: [
     'common',
