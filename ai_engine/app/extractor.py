@@ -149,6 +149,9 @@ def _is_permanent_auth_error(exc: Exception) -> bool:
             "unauthenticated",
             "401",
             "403",
+            "404",
+            "not found",
+            "no longer available",
             "permission_denied",
         )
     )
@@ -755,8 +758,9 @@ def get_extractor(provider: Optional[str] = None) -> Extractor:
     """
     from dotenv import load_dotenv
 
-    load_dotenv()
-    has_gemini = bool(os.getenv("GEMINI_API_KEY"))
+    gemini_key = (os.getenv("GEMINI_API_KEY") or "").strip()
+    has_gemini = bool(gemini_key)
+    has_standard_gemini_key = gemini_key.startswith("AIza")
     has_github = bool(os.getenv("GITHUB_MODELS_TOKEN") or os.getenv("GITHUB_TOKEN"))
     has_anthropic = bool(os.getenv("ANTHROPIC_API_KEY"))
 
@@ -816,9 +820,9 @@ def get_extractor(provider: Optional[str] = None) -> Extractor:
 
     if preferred == "anthropic":
         _add_anthropic_tier()
-        _add_gemini_tiers()
-        _add_github_tier()
-    elif preferred in ("github", "github_models"):
+        _add_github_tier() if (has_github and not has_standard_gemini_key) else _add_gemini_tiers()
+        _add_gemini_tiers() if (has_github and not has_standard_gemini_key) else _add_github_tier()
+    elif preferred in ("github", "github_models", "openrouter") or (has_github and not has_standard_gemini_key):
         _add_github_tier()
         _add_gemini_tiers()
         _add_anthropic_tier()
