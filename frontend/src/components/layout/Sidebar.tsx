@@ -13,6 +13,7 @@ import {
   Stethoscope,
   AlertTriangle,
   HeartHandshake,
+  FileText,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -72,7 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     {
       name: t('sidebar.docs', { ns: 'navigation', defaultValue: 'System Documentation' }),
       path: '/docs',
-      icon: Documentation,
+      icon: FileText,
     },
     {
       name: t('sidebar.settings', { ns: 'navigation', defaultValue: 'System Settings' }),

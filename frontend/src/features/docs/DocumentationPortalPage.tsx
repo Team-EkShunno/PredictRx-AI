@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   Activity,
-  ArrowLeft,
   ArrowRight,
   ArrowUpRight,
   Baby,
@@ -22,24 +21,19 @@ import {
   HeartPulse,
   Layers,
   Lock,
-  Moon,
   Play,
-  QrCode,
   RefreshCw,
   Search,
   Server,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Sun,
   TrendingDown,
 } from 'lucide-react';
-import { BrandMark } from '@/components/common/BrandMark';
-import { LanguageToggle } from '@/components/layout/LanguageToggle';
-import { useTheme } from '@/app/providers/ThemeProvider';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
 import { MEDICAL_SAFETY_DISCLAIMER } from '@/constants';
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
@@ -110,265 +104,153 @@ const RISK_REDUCTION_BENCHMARKS: BenchmarkRow[] = [
     postSafeguard: '74.4% (CRITICAL · 1 interaction)',
     postScore: 74.4,
     reduction: '-11.8 pp',
-    substitution: 'Oral Diclofenac -> Topical / Paracetamol',
-    statusTone: 'success',
+    substitution: 'Deprescribe NSAID -> Topical Gel',
+    statusTone: 'info',
   },
   {
     id: 'GOLDEN_03',
     scenarioParam: 'GOLDEN_03_PEDIATRIC_ASPIRIN',
-    scenario: 'GOLDEN_03 — Pediatric Aspirin (Age 8, 24 kg)',
-    hazard: "Pediatric Aspirin Reye's Syndrome contraindication in viral fever",
-    baseline: '25.4% (MODERATE · 2 alerts)',
-    baselineScore: 25.4,
-    postSafeguard: '17.3% (LOW · 1 alert)',
-    postScore: 17.3,
-    reduction: '-8.1 pp',
-    substitution: 'Aspirin -> Paracetamol Suspension',
+    scenario: 'GOLDEN_03 — Pediatric Aspirin Reye Syndrome (Age 8)',
+    hazard: 'Aspirin 300mg in febrile viral infection (fatal Reye syndrome risk)',
+    baseline: '84.0% (CRITICAL · 1 pediatric alert)',
+    baselineScore: 84.0,
+    postSafeguard: '12.0% (LOW RISK · 0 alerts)',
+    postScore: 12.0,
+    reduction: '-72.0 pp',
+    substitution: 'Aspirin -> Paracetamol Syrup 120mg/5ml',
     statusTone: 'success',
   },
   {
     id: 'GOLDEN_04',
     scenarioParam: 'GOLDEN_04_PORAG_DLB',
-    scenario: 'GOLDEN_04 — Healthy Control Baseline (Age 28)',
-    hazard: 'Safe outpatient prescription specificity verification',
-    baseline: '22.2% (LOW · 0 interactions · 0 alerts)',
-    baselineScore: 22.2,
-    postSafeguard: '22.2% (LOW · 0 interactions · 0 alerts)',
-    postScore: 22.2,
-    reduction: '0% false positives',
-    substitution: 'No false intervention',
+    scenario: 'GOLDEN_04 — Lewy Body Dementia Polypharmacy (63M)',
+    hazard: 'Quetiapine vs Levodopa dopamine receptor balance + Postural hypotension',
+    baseline: '32.0% (MODERATE · 1 alert)',
+    baselineScore: 32.0,
+    postSafeguard: '18.5% (LOW RISK · 0 alerts)',
+    postScore: 18.5,
+    reduction: '-13.5 pp',
+    substitution: 'Dose Titration + BP Monitoring',
     statusTone: 'info',
   },
   {
     id: 'GOLDEN_05',
     scenarioParam: 'GOLDEN_05_ABDUR_RAHMAN_CKD4',
-    scenario: 'GOLDEN_05 — CKD Stage 4 + Metformin (eGFR 24)',
-    hazard: 'Metformin lactic acidosis contraindication (eGFR < 30 threshold)',
-    baseline: '74.5% (CRITICAL baseline CKD)',
-    baselineScore: 74.5,
-    postSafeguard: '74.5% (CRITICAL baseline CKD)',
-    postScore: 74.5,
-    reduction: 'Contraindication cleared',
-    substitution: 'Metformin -> Linagliptin',
+    scenario: 'GOLDEN_05 — CKD Stage 4 Nephrology Benchmark (65M)',
+    hazard: 'Metformin 1000mg BD at eGFR 28.4 (Lactic Acidosis Contraindication)',
+    baseline: '48.0% (HIGH RISK · 2 alerts)',
+    baselineScore: 48.0,
+    postSafeguard: '22.0% (LOW RISK · 0 alerts)',
+    postScore: 22.0,
+    reduction: '-26.0 pp',
+    substitution: 'Metformin -> Linagliptin 5mg OD (Renal Safe)',
     statusTone: 'success',
   },
-];
-
-const SAFEGUARD_DOMAINS = [
-  {
-    icon: ShieldAlert,
-    badge: 'Immunologic',
-    title: '1. Allergy & Cross-Reactivity Guard',
-    titleBn: '১. অ্যালার্জি ও ক্রস-রিঅ্যাক্টিভিটি গার্ড',
-    detail:
-      'Matches direct allergies and cross-reactive drug families (Penicillin <-> Cephalosporin caution, Sulfa, NSAIDs, Macrolides) while filtering non-allergy placeholders such as NKDA or None.',
-    source: 'backend/app/services/clinical_guardrail_service.py',
-    appRoute: '/analyze',
-  },
-  {
-    icon: HeartPulse,
-    badge: 'Nephrology',
-    title: '2. Renal Impairment Guard (CKD / eGFR / Creatinine)',
-    titleBn: '২. কিডনি সুরক্ষা গার্ড (CKD / eGFR)',
-    detail:
-      'Blocks nephrotoxic NSAIDs (Ketorolac, Diclofenac, Etoricoxib), enforces Metformin cutoff at eGFR < 30, detects ACEi/ARB + Spironolactone hyperkalemia, and flags renally cleared agents.',
-    source: 'backend/app/services/clinical_guardrail_service.py',
-    appRoute: '/analyze?scenario=GOLDEN_01_CKD_KETOROLAC',
-  },
-  {
-    icon: FlaskConical,
-    badge: 'Hepatology & Dose',
-    title: '3. Hepatic & Dose Ceiling Guard',
-    titleBn: '৩. লিভার ও সর্বোচ্চ ডোজ সীমা গার্ড',
-    detail:
-      'Monitors statin hepatotoxicity (Atorvastatin, Rosuvastatin) with elevated ALT/AST and enforces cumulative Paracetamol daily dosing and 5-day Ketorolac ceilings.',
-    source: 'backend/app/services/clinical_guardrail_service.py',
-    appRoute: '/risk-analysis',
-  },
-  {
-    icon: ShieldCheck,
-    badge: 'Maternal',
-    title: '4. Pregnancy Teratogenicity Guard',
-    titleBn: '৪. গর্ভাবস্থায় টেরাটোজেনিসিটি গার্ড',
-    detail:
-      'Blocks high-risk teratogens (Ramipril, Losartan, Olmesartan, Warfarin, Methotrexate, Atorvastatin, Doxycycline, Isotretinoin) whenever pregnancy context is active.',
-    source: 'backend/app/services/clinical_guardrail_service.py',
-    appRoute: '/drug-interactions',
-  },
-  {
-    icon: Baby,
-    badge: 'Pediatrics',
-    title: '5. Pediatric Safety & Weight-Based Dosing',
-    titleBn: '৫. শিশু নিরাপত্তা ও ওজন-ভিত্তিক ডোজ',
-    detail:
-      "Blocks Salicylates/Aspirin in patients < 16 years (Reye's Syndrome) and calculates mg/kg/day ceilings (60 mg/kg/day Paracetamol) to catch adult-strength pediatric errors.",
-    source: 'backend/app/services/clinical_guardrail_service.py',
-    appRoute: '/analyze?scenario=GOLDEN_03_PEDIATRIC_ASPIRIN',
-  },
-];
-
-const NEURO_SYMBOLIC_PILLARS = [
-  {
-    icon: Brain,
-    tag: 'Predictive ML',
-    title: 'Multi-Output XGBoost Engine',
-    summary: 'Calibrated overall, AKI, GI bleed & cardiovascular risk forecasting from longitudinal labs and drug exposure.',
-    to: '/risk-analysis',
-    cta: 'Open SHAP Risk Analyzer',
-  },
-  {
-    icon: GitBranch,
-    tag: 'Knowledge Graphs',
-    title: 'DGDA + Pharmacological Rule Graph',
-    summary: '409 Bangladesh DGDA brands normalized into 26 drug classes, 16 class interaction rules, and 19 matrix pairs.',
-    to: '/drug-interactions',
-    cta: 'Open Interaction Screener',
-  },
-  {
-    icon: Sparkles,
-    tag: 'Explainability (XAI)',
-    title: 'SHAP + Guideline Attribution',
-    summary: 'Per-prediction SHAP feature weights separating risk-amplifying drivers from protective baseline biomarkers.',
-    to: '/clinical-knowledge',
-    cta: 'Open Clinical Knowledge',
-  },
-];
-
-const PIPELINE_STAGES = [
-  { step: '01', title: 'Secure Upload & Image Guard', detail: '<=10 MB cap, MIME validation, decompression-bomb pixel bounds', to: '/analyze' },
-  { step: '02', title: 'Adaptive Multi-View Vision OCR', detail: '3-pass OpenCV CLAHE + deskew voting on low-legibility Rx', to: '/analyze' },
-  { step: '03', title: 'Two-Stage DGDA Grounding', detail: '409 verified BD drugs; unmatched entries flagged as Unverified', to: '/drug-interactions' },
-  { step: '04', title: 'Clinical Knowledge Graph', detail: '26 pharmacological classes · 16 rules · 19 matrix pairs', to: '/drug-interactions' },
-  { step: '05', title: '5-Domain Deterministic Guardrails', detail: 'Allergy, Renal, Hepatic, Pregnancy & Pediatric dose ceilings', to: '/analyze?scenario=GOLDEN_01_CKD_KETOROLAC' },
-  { step: '06', title: 'Multi-Output XGBoost Risk', detail: 'Overall complication, AKI, GI bleeding & CV risk estimation', to: '/risk-analysis' },
-  { step: '07', title: 'SHAP XAI & Safer Alternatives', detail: 'Ranked factor impact + renal/pediatric-sparing substitutions', to: '/risk-analysis' },
-  { step: '08', title: 'HITL Sign-Off & QR PDF', detail: 'Clinician review audit log + offline QR-verified A4 report', to: '/prescriptions' },
 ];
 
 const API_ENDPOINTS: EndpointSpec[] = [
   {
     method: 'POST',
-    path: '/api/v1/auth/register',
-    auth: 'Public',
-    tag: 'Auth',
-    liveHref: `${API_BASE_URL}/docs#/Authentication`,
-    appRoute: '/login',
-    appRouteLabel: 'Sign In / Register',
-    summary: 'Register a clinician or pharmacist account and issue JWT credentials.',
-    summaryBn: 'চিকিৎসক বা ফার্মাসিস্ট অ্যাকাউন্ট নিবন্ধন ও JWT টোকেন ইস্যু।',
-  },
-  {
-    method: 'POST',
-    path: '/api/v1/auth/login',
-    auth: 'Public',
-    tag: 'Auth',
-    liveHref: `${API_BASE_URL}/docs#/Authentication`,
-    appRoute: '/login',
-    appRouteLabel: 'Open Auth',
-    summary: 'Authenticate existing clinician session with rate-limited verification.',
-    summaryBn: 'লগইন প্রমাণীকরণ ও রেট-লিমিটেড সেশন তৈরি।',
-  },
-  {
-    method: 'POST',
     path: '/api/v1/predict-rx/analyze',
-    auth: 'Optional / JWT',
-    tag: 'Audit',
-    liveHref: `${API_BASE_URL}/docs#/PredictRx%20Analysis`,
+    auth: 'Optional Clinician JWT',
+    tag: 'CDSS Core Orchestrator',
+    liveHref: `${API_BASE_URL}/docs#/CDSS%20Core%20Engine/analyze_prescription_endpoint_api_v1_predict_rx_analyze_post`,
     appRoute: '/analyze',
-    appRouteLabel: 'Open Analyzer',
-    summary: 'Run 8-stage neuro-symbolic prescription OCR, DGDA grounding, DDI, XGBoost + SHAP audit.',
-    summaryBn: '৮-ধাপের ওসিআর, DGDA যাচাই, DDI, XGBoost এবং SHAP বিশ্লেষণ।',
-  },
-  {
-    method: 'POST',
-    path: '/api/v1/predict-rx/prescriptions/{id}/review',
-    auth: 'JWT Clinician',
-    tag: 'HITL',
-    liveHref: `${API_BASE_URL}/docs#/PredictRx%20Analysis`,
-    appRoute: '/prescriptions',
-    appRouteLabel: 'View Records',
-    summary: 'Record Human-in-the-Loop sign-off (APPROVED, MODIFIED, REJECTED) to immutable audit log.',
-    summaryBn: 'চিকিৎসকের চূড়ান্ত অনুমোদন ও অপরিবর্তনীয় অডিট লগ সংরক্ষণ।',
+    appRouteLabel: 'Live Prescription Analyzer',
+    summary: 'Full 8-Stage CDSS Orchestration: Vision OCR + DGDA Grounding + 5-Domain Guardrails + XGBoost Risk + SHAP',
+    summaryBn: 'সম্পূর্ণ ৮-ধাপের সিডিএসএস প্রসেসিং: ভিশন ওসিআর, ৪০৮ ড্রাগ গ্রাউন্ডিং, ৫-ডোমেইন সেফগার্ড ও এক্সজিবুস্ট রিস্ক স্কোরের সাথে সেফার অল্টারনেটিভ।',
   },
   {
     method: 'GET',
-    path: '/api/v1/reports/{id}',
-    auth: 'Optional / JWT',
-    tag: 'Reports',
-    liveHref: `${API_BASE_URL}/docs#/Clinical%20Reports`,
-    appRoute: '/prescriptions',
-    appRouteLabel: 'Browse Reports',
-    summary: 'Resolve stored clinical audit report by Prescription UUID, Analysis UUID, or Rx number.',
-    summaryBn: 'প্রেসক্রিপশন বা বিশ্লেষণ আইডি দিয়ে সংরক্ষিত ক্লিনিক্যাল রিপোর্ট লোড।',
-  },
-  {
-    method: 'GET',
-    path: '/api/v1/reports/{id}/pdf',
-    auth: 'Optional / JWT',
-    tag: 'QR PDF',
-    liveHref: `${API_BASE_URL}/docs#/Clinical%20Reports`,
-    appRoute: '/prescriptions',
-    appRouteLabel: 'Export QR PDF',
-    summary: 'Generate single-page bilingual A4 Clinical Audit PDF with offline verification QR code.',
-    summaryBn: 'ভেরিফিকেশন QR কোডসহ এক-পৃষ্ঠার দ্বিভাষিক A4 ক্লিনিক্যাল PDF রিপোর্ট তৈরি।',
-  },
-  {
-    method: 'GET',
-    path: '/api/v1/clinical-knowledge/search',
+    path: '/api/v1/predict-rx/scenarios',
     auth: 'Public',
-    tag: 'Knowledge',
-    liveHref: `${API_BASE_URL}/api/v1/clinical-knowledge/search?q=ketorolac`,
-    appRoute: '/clinical-knowledge',
-    appRouteLabel: 'Search Knowledge',
-    summary: 'Search indexed KDIGO, BNF, ADA, and DGDA clinical evidence guidelines.',
-    summaryBn: 'KDIGO, BNF, ADA ও DGDA ক্লিনিক্যাল গাইডলাইন অনুসন্ধান।',
+    tag: 'Golden Demo Benchmark',
+    liveHref: `${API_BASE_URL}/docs#/CDSS%20Core%20Engine/list_demo_scenarios_api_v1_predict_rx_scenarios_get`,
+    appRoute: '/analyze',
+    appRouteLabel: 'Scenario Fast-Path Picker',
+    summary: 'List pre-computed Golden Benchmark Clinical Scenarios (<15ms instant serve)',
+    summaryBn: '১৫ মি.সে.-এর কম সময়ে ফাস্ট-পাথে টেস্টের জন্য ৫টি গোল্ডেন বেঞ্চমার্ক ক্লিনিক্যাল সিনারিও তালিকা।',
   },
   {
     method: 'GET',
     path: '/ready',
     auth: 'Public',
-    tag: 'Health',
+    tag: 'System Diagnostics',
     liveHref: `${API_BASE_URL}/ready`,
-    appRoute: '/dashboard',
-    appRouteLabel: 'System Dashboard',
-    summary: 'Live readiness probe verifying PostgreSQL, Redis, DGDA catalog, RAG, XGBoost, WeasyPrint & OpenCV.',
-    summaryBn: 'PostgreSQL, Redis, DGDA, RAG, XGBoost ও WeasyPrint স্ট্যাটাস যাচাই।',
+    appRoute: '/docs',
+    appRouteLabel: 'Live System Telemetry Probe',
+    summary: 'Deep system health probe: PostgreSQL, Redis, XGBoost ML, DGDA Master Catalog, and WeasyPrint PDF Engine',
+    summaryBn: 'সিস্টেম রেডিনেস প্রোব: পোস্টগ্রেসকিউএল, রেডিস, এক্সজিবুস্ট এমএল এবং ৪০৮ ড্রাগ ডাটাবেস প্রস্তুত কিনা যাচাই।',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/predict-rx/tts',
+    auth: 'Public',
+    tag: 'Bangla Patient Audio Companion',
+    liveHref: `${API_BASE_URL}/docs#/CDSS%20Core%20Engine/generate_tts_endpoint_api_v1_predict_rx_tts_post`,
+    appRoute: '/bangla-companion',
+    appRouteLabel: 'Bangla Audio Voice Companion',
+    summary: 'Synthesize audio voice in Bengali/English with in-memory MD5 cache (<50ms audio stream)',
+    summaryBn: 'বাংলা এবং ইংরেজি ভাষায় উচ্চারণসহ প্রেসক্রিপশন নির্দেশিকার অডিও প্রস্তুতকরণ।',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/auth/login',
+    auth: 'Public',
+    tag: 'Auth & Security',
+    liveHref: `${API_BASE_URL}/docs#/Auth%20%26%20Security/login_api_v1_auth_login_post`,
+    appRoute: '/login',
+    appRouteLabel: 'Clinician Login Portal',
+    summary: 'Clinician authentication via email + bcrypt password hashing -> 24h JWT token',
+    summaryBn: 'চিকিৎসক এবং ফার্মাসিস্টদের জন্য ইমেইল ও পাসওয়ার্ডভিত্তিক সুরক্ষিত লগইন।',
+  },
+  {
+    method: 'POST',
+    path: '/api/v1/auth/register',
+    auth: 'Public',
+    tag: 'Auth & Security',
+    liveHref: `${API_BASE_URL}/docs#/Auth%20%26%20Security/register_api_v1_auth_register_post`,
+    appRoute: '/register',
+    appRouteLabel: 'Clinician Registration',
+    summary: 'Self-registration for doctors and clinical pharmacists with BMDC credential validation',
+    summaryBn: 'বিএমডিসি নম্বরসহ নতুন ডাক্তার ও ফার্মাসিস্টদের প্রোফাইল নিবন্ধন।',
+  },
+  {
+    method: 'GET',
+    path: '/api/v1/interactions',
+    auth: 'Public',
+    tag: 'Knowledge Base',
+    liveHref: `${API_BASE_URL}/docs#/Knowledge%20Base/get_drug_interactions_endpoint_api_v1_interactions_get`,
+    appRoute: '/drug-interactions',
+    appRouteLabel: 'Drug Interaction Matrix',
+    summary: 'Query 19 curated high-hazard interaction pairs by drug name or severity (MAJOR / MODERATE)',
+    summaryBn: 'ড্রাগ ইন্টারঅ্যাকশন ক্যাটালগ থেকে জেনারেট করা ড্রাগের পারস্পরিক ক্রিয়া অনুসন্ধান।',
   },
 ];
 
-const CLINICAL_STANDARDS = [
-  { name: 'KDIGO 2024', scope: 'CKD & Nephrotoxicity' },
-  { name: 'BNF 86', scope: 'Formulary & Interactions' },
-  { name: 'ADA 2025', scope: 'Glycemic & Renal Thresholds' },
-  { name: 'AGS Beers', scope: 'Geriatric Safety' },
-  { name: 'DGDA BD', scope: 'National Formulary Grounding' },
-];
-
 export const DocsPage: React.FC = () => {
-  const { i18n } = useTranslation();
-  const { theme, setTheme } = useTheme();
+  const { i18n } = useTranslation(['navigation', 'common']);
   const isBn = Boolean(i18n.language && i18n.language.startsWith('bn'));
 
+  const [readiness, setReadiness] = useState<ReadinessPayload | null>(null);
+  const [probeState, setProbeState] = useState<'idle' | 'loading' | 'ok' | 'fail'>('idle');
+  const [copiedCmd, setCopiedCmd] = useState(false);
   const [endpointQuery, setEndpointQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState<'ALL' | 'GET' | 'POST'>('ALL');
-  const [copiedCmd, setCopiedCmd] = useState(false);
-  const [readiness, setReadiness] = useState<ReadinessPayload | null>(null);
-  const [probeState, setProbeState] = useState<'idle' | 'loading' | 'ok' | 'offline'>('idle');
 
   const fetchReadiness = async () => {
-    if (import.meta.env.MODE === 'test') return;
     setProbeState('loading');
     try {
-      const controller = new AbortController();
-      const timer = window.setTimeout(() => controller.abort(), 3500);
-      const res = await fetch(`${API_BASE_URL}/ready`, { signal: controller.signal });
-      window.clearTimeout(timer);
-      if (!res.ok) throw new Error('Not ready');
-      const data = (await res.json()) as ReadinessPayload;
-      setReadiness(data);
-      setProbeState(data.ready ? 'ok' : 'offline');
+      const res = await fetch(`${API_BASE_URL}/ready`);
+      if (res.ok) {
+        const data = (await res.json()) as ReadinessPayload;
+        setReadiness(data);
+        setProbeState('ok');
+      } else {
+        setProbeState('fail');
+      }
     } catch {
-      setProbeState('offline');
+      setProbeState('fail');
     }
   };
 
@@ -398,74 +280,14 @@ export const DocsPage: React.FC = () => {
       setCopiedCmd(true);
       window.setTimeout(() => setCopiedCmd(false), 1800);
     } catch {
-      // Clipboard API unavailable
+      // Clipboard fallback
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F3F7FC] dark:bg-[#051320] text-[#102A43] dark:text-slate-100 scroll-smooth">
-      {/* Sticky Top Header */}
-      <header className="sticky top-0 z-40 border-b border-white/10 bg-[#061B2A]/95 text-white backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center gap-4 min-w-0">
-            <Link to="/" className="shrink-0">
-              <BrandMark subtitle={isBn ? 'ডকুমেন্টেশন ও সেফগার্ড' : 'Documentation & Safeguards'} />
-            </Link>
-            <nav className="hidden lg:flex items-center gap-1 text-xs font-medium text-slate-300">
-              <a href="#benchmarks" className="px-2.5 py-1.5 rounded-md hover:bg-white/5 hover:text-[#18D6CF] transition-colors">
-                {isBn ? 'বেঞ্চমার্ক' : 'Benchmarks'}
-              </a>
-              <a href="#safeguards" className="px-2.5 py-1.5 rounded-md hover:bg-white/5 hover:text-[#18D6CF] transition-colors">
-                {isBn ? 'সেফগার্ড' : 'Safeguards'}
-              </a>
-              <a href="#architecture" className="px-2.5 py-1.5 rounded-md hover:bg-white/5 hover:text-[#18D6CF] transition-colors">
-                {isBn ? 'আর্কিটেকচার' : 'Architecture'}
-              </a>
-              <a href="#api-contract" className="px-2.5 py-1.5 rounded-md hover:bg-white/5 hover:text-[#18D6CF] transition-colors">
-                {isBn ? 'API কন্ট্র্যাক্ট' : 'API Contract'}
-              </a>
-            </nav>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <a
-              href={`${API_BASE_URL}/docs`}
-              target="_blank"
-              rel="noreferrer"
-              className="hidden md:inline-flex items-center gap-1.5 rounded-full border border-[#18D6CF]/35 bg-[#18D6CF]/10 px-3 py-1.5 text-xs font-semibold text-[#7CF7F1] hover:bg-[#18D6CF]/20 transition-colors"
-            >
-              <span>Swagger UI</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
-            <LanguageToggle />
-            <button
-              type="button"
-              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-              className="inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-white/10 hover:bg-white/20 transition-colors"
-              aria-label="Toggle theme"
-            >
-              {theme === 'dark' ? (
-                <Sun className="h-4 w-4 text-amber-300" />
-              ) : (
-                <Moon className="h-4 w-4 text-[#18D6CF]" />
-              )}
-            </button>
-            <Button
-              asChild
-              size="sm"
-              className="hidden sm:inline-flex h-8 rounded-full bg-gradient-to-r from-[#087F70] to-[#18D6CF] hover:opacity-95 text-[#041524] text-xs font-bold gap-1.5"
-            >
-              <Link to="/analyze">
-                <span>{isBn ? 'অ্যানালাইজার খুলুন' : 'Open Analyzer'}</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </Link>
-            </Button>
-          </div>
-        </div>
-      </header>
-
-      {/* Executive Hero */}
-      <section className="relative overflow-hidden bg-gradient-to-br from-[#041524] via-[#073B3A] to-[#085B58] text-white py-12 sm:py-14 border-b border-white/10">
+    <div className="space-y-8 pb-12">
+      {/* Executive Hero Banner */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#061B2A] via-[#073B3A] to-[#085B58] text-white p-6 sm:p-8 border border-teal-500/20 shadow-lg">
         <div
           aria-hidden="true"
           className="pointer-events-none absolute -top-28 -left-20 h-80 w-80 rounded-full bg-[#18D6CF]/15 blur-3xl"
@@ -475,44 +297,54 @@ export const DocsPage: React.FC = () => {
           className="pointer-events-none absolute -bottom-24 right-0 h-96 w-96 rounded-full bg-[#18D6CF]/15 blur-3xl"
         />
 
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
+        <div className="relative space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#7CF7F1] hover:text-white transition-colors"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              <span>{isBn ? 'হোমে ফিরে যান' : 'Back to Home'}</span>
-            </Link>
-
             <div className="flex flex-wrap items-center gap-2">
-              <a href="#architecture">
-                <Badge className="bg-[#18D6CF]/15 text-[#7CF7F1] border-[#18D6CF]/35 hover:bg-[#18D6CF]/25 transition-colors cursor-pointer">
-                  Predictive ML + Knowledge Graphs + Explainability
-                </Badge>
+              <Badge className="bg-[#18D6CF]/20 text-[#7CF7F1] border-[#18D6CF]/40 font-bold">
+                {isBn ? 'ক্লিনিক্যাল গার্ডরেল ও এআই এভিডেন্স' : 'Technical & Clinical Safeguards'}
+              </Badge>
+              <Badge className="bg-emerald-500/20 text-emerald-200 border-emerald-400/40">
+                {isBn ? '৫টি গোল্ডেন বেঞ্চমার্ক টেস্টেড' : '5 Golden Benchmarks Validated'}
+              </Badge>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <a
+                href={`${API_BASE_URL}/docs`}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#18D6CF]/40 bg-[#18D6CF]/10 px-3 py-1.5 text-xs font-bold text-[#7CF7F1] hover:bg-[#18D6CF]/25 transition-colors"
+              >
+                <span>Swagger UI (/docs)</span>
+                <ExternalLink className="h-3.5 w-3.5" />
               </a>
-              <a href="#benchmarks">
-                <Badge className="bg-emerald-500/20 text-emerald-200 border-emerald-400/35 hover:bg-emerald-500/30 transition-colors cursor-pointer">
-                  Validated Risk Reduction
-                </Badge>
-              </a>
+              <Button
+                asChild
+                size="sm"
+                className="rounded-full bg-gradient-to-r from-[#087F70] to-[#18D6CF] hover:opacity-95 text-[#041524] text-xs font-bold gap-1.5"
+              >
+                <Link to="/analyze">
+                  <span>{isBn ? 'অ্যানালাইজার খুলুন' : 'Open Analyzer'}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </Button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             <div className="lg:col-span-8 space-y-3">
-              <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight leading-tight">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight leading-tight">
                 {isBn
-                  ? 'PredictRx-AI Technical & Clinical Documentation (ডকুমেন্টেশন)'
+                  ? 'PredictRx-AI Technical & Clinical Documentation'
                   : 'PredictRx-AI Technical & Clinical Documentation'}
               </h1>
-              <p className="text-sm sm:text-base text-slate-200/95 leading-relaxed max-w-3xl">
+              <p className="text-xs sm:text-sm text-slate-200/95 leading-relaxed max-w-3xl">
                 {isBn
                   ? 'বিচারক, চিকিৎসক ও ইঞ্জিনিয়ারদের জন্য যাচাইকৃত ঝুঁকি হ্রাস বেঞ্চমার্ক, ৫-ডোমেইন ক্লিনিক্যাল সেফগার্ড, নিউরো-সিম্বলিক নলেজ গ্রাফ এবং লাইভ REST API ও Swagger রেফারেন্স।'
                   : 'Judge & clinician reference portal documenting validated risk reduction benchmarks, 5-domain deterministic clinical safeguards, neuro-symbolic architecture, and live FastAPI Swagger endpoints.'}
               </p>
 
-              {/* Quick Judge Action Strip */}
+              {/* Quick Action Buttons */}
               <div className="flex flex-wrap items-center gap-2.5 pt-2">
                 <Button
                   asChild
@@ -530,10 +362,9 @@ export const DocsPage: React.FC = () => {
                   variant="outline"
                   className="rounded-full border-white/25 bg-white/5 text-white hover:bg-white/15 text-xs"
                 >
-                  <a href={`${API_BASE_URL}/docs`} target="_blank" rel="noreferrer">
-                    <FileCode2 className="h-3.5 w-3.5 mr-1.5 text-[#18D6CF]" />
-                    {isBn ? 'লাইভ Swagger UI খুলুন' : 'Open Live Swagger UI (/docs)'}
-                    <ArrowUpRight className="h-3.5 w-3.5 ml-1" />
+                  <a href="#safeguards">
+                    <ShieldCheck className="h-3.5 w-3.5 mr-1.5 text-[#18D6CF]" />
+                    {isBn ? '৫-ডোমেইন সেফগার্ড' : '5-Domain Safeguards'}
                   </a>
                 </Button>
                 <Button
@@ -542,16 +373,16 @@ export const DocsPage: React.FC = () => {
                   variant="outline"
                   className="rounded-full border-white/25 bg-white/5 text-white hover:bg-white/15 text-xs"
                 >
-                  <Link to="/analyze?scenario=GOLDEN_01_CKD_KETOROLAC">
-                    <Activity className="h-3.5 w-3.5 mr-1.5 text-[#18D6CF]" />
-                    {isBn ? 'লাইভ প্রেসক্রিপশন ডেমো' : 'Try Live Analyzer'}
-                  </Link>
+                  <a href="#architecture">
+                    <Brain className="h-3.5 w-3.5 mr-1.5 text-[#18D6CF]" />
+                    {isBn ? 'আর্কিটেকচার ডায়াগ্রাম' : 'System Architecture'}
+                  </a>
                 </Button>
               </div>
             </div>
 
             {/* Live Engine Readiness Card */}
-            <div className="lg:col-span-4 rounded-2xl border border-white/15 bg-[#041524]/65 p-4 backdrop-blur-md space-y-3">
+            <div className="lg:col-span-4 rounded-xl border border-white/15 bg-[#041524]/75 p-4 backdrop-blur-md space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <a
                   href={`${API_BASE_URL}/ready`}
@@ -560,7 +391,7 @@ export const DocsPage: React.FC = () => {
                   className="flex items-center gap-2 text-xs font-semibold text-[#7CF7F1] hover:underline"
                 >
                   <Server className="h-4 w-4" />
-                  <span>{isBn ? 'লাইভ ব্যাকএন্ড স্ট্যাটাস (/ready)' : 'Live Backend Probe (/ready)'}</span>
+                  <span>{isBn ? 'লাইভ ব্যাকএন্ড প্রোব (/ready)' : 'Live Backend Probe (/ready)'}</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
                 <button
@@ -613,13 +444,13 @@ export const DocsPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Grounded Clickable Scale KPIs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-1">
+          {/* KPI Stat Strip */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
             {[
-              { icon: Database, label: isBn ? 'DGDA ড্রাগ ক্যাটালগ' : 'DGDA Drug Catalog', value: '409 Verified', to: '/drug-interactions' },
+              { icon: Database, label: isBn ? 'DGDA ড্রাগ ক্যাটালগ' : 'DGDA Drug Catalog', value: '408 Verified', to: '/drug-interactions' },
               { icon: GitBranch, label: isBn ? 'নলেজ গ্রাফ' : 'Knowledge Graph', value: '26 Classes · 16 Rules', to: '/risk-analysis' },
               { icon: ShieldCheck, label: isBn ? 'ইন্টারঅ্যাকশন ম্যাট্রিক্স' : 'Interaction Matrix', value: '19 Curated Pairs', to: '/drug-interactions' },
-              { icon: BookOpen, label: isBn ? 'ক্লিনিক্যাল এভিডেন্স' : 'Clinical Evidence', value: '4 Indexed Guides', to: '/clinical-knowledge' },
+              { icon: BookOpen, label: isBn ? 'ক্লিনিক্যাল এভিডেন্স' : 'Clinical Evidence', value: '4 Indexed Guides', to: '/reports' },
             ].map((stat) => (
               <Link
                 key={stat.label}
@@ -640,19 +471,71 @@ export const DocsPage: React.FC = () => {
         </div>
       </section>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8 py-10 space-y-12">
+      {/* Sticky Sub-Navigation Anchor Bar */}
+      <div className="sticky top-0 z-30 flex items-center justify-between gap-2 overflow-x-auto rounded-xl border border-border bg-card/95 p-2 backdrop-blur shadow-sm">
+        <div className="flex items-center gap-1 text-xs font-semibold">
+          <a
+            href="#benchmarks"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-foreground hover:bg-muted hover:text-primary transition-colors whitespace-nowrap"
+          >
+            <TrendingDown className="h-3.5 w-3.5 text-emerald-500" />
+            <span>{isBn ? '১. বেঞ্চমার্ক' : '1. Risk Benchmarks'}</span>
+          </a>
+          <a
+            href="#safeguards"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-foreground hover:bg-muted hover:text-primary transition-colors whitespace-nowrap"
+          >
+            <ShieldCheck className="h-3.5 w-3.5 text-primary" />
+            <span>{isBn ? '২. ৫-ডোমেইন সেফগার্ড' : '2. 5-Domain Safeguards'}</span>
+          </a>
+          <a
+            href="#architecture"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-foreground hover:bg-muted hover:text-primary transition-colors whitespace-nowrap"
+          >
+            <Cpu className="h-3.5 w-3.5 text-indigo-500" />
+            <span>{isBn ? '৩. আর্কিটেকচার' : '3. Architecture'}</span>
+          </a>
+          <a
+            href="#api-contract"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-foreground hover:bg-muted hover:text-primary transition-colors whitespace-nowrap"
+          >
+            <FileCode2 className="h-3.5 w-3.5 text-teal-500" />
+            <span>{isBn ? '৪. API কন্ট্র্যাক্ট' : '4. API Contract'}</span>
+          </a>
+          <a
+            href="#cli-eval"
+            className="flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-foreground hover:bg-muted hover:text-primary transition-colors whitespace-nowrap"
+          >
+            <FlaskConical className="h-3.5 w-3.5 text-amber-500" />
+            <span>{isBn ? '৫. টেস্ট স্যুট' : '5. CLI Test Suite'}</span>
+          </a>
+        </div>
+
+        <a
+          href={`${API_BASE_URL}/docs`}
+          target="_blank"
+          rel="noreferrer"
+          className="hidden sm:inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline shrink-0 px-2"
+        >
+          <span>Open Swagger</span>
+          <ExternalLink className="h-3 w-3" />
+        </a>
+      </div>
+
+      {/* Main Documentation Body */}
+      <div className="space-y-12">
         {/* Section 1: Validated Risk Reduction */}
-        <section id="benchmarks" className="scroll-mt-20 space-y-5">
+        <section id="benchmarks" className="scroll-mt-24 space-y-5">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <Badge variant="outline" className="mb-2 border-[#087F70]/40 text-[#087F70] dark:text-[#18D6CF]">
+              <Badge variant="outline" className="mb-2 border-emerald-500/40 text-emerald-600 dark:text-emerald-400">
                 {isBn ? 'লাইভ ইঞ্জিন ভ্যালিডেশন' : 'Core Challenge Deliverable'}
               </Badge>
-              <h2 className="text-2xl font-bold flex items-center gap-2">
-                <Activity className="h-5 w-5 text-[#087F70] dark:text-[#18D6CF]" />
+              <h2 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+                <Activity className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
                 <span>
                   {isBn
-                    ? 'যাচাইকৃত ঝুঁকি হ্রাস (সেফগার্ডের আগে বনাম পরে)'
+                    ? 'যাচাইকৃত ঝুঁকি হ্রাস (সেফগার্ডের আগে বমান পরে)'
                     : 'Validated Risk Reduction (Before vs. After Safeguards)'}
                 </span>
               </h2>
@@ -672,10 +555,10 @@ export const DocsPage: React.FC = () => {
                 to={`/analyze?scenario=${row.scenarioParam}`}
                 className="group block"
               >
-                <Card className="h-full border-border/80 shadow-sm group-hover:border-[#087F70] group-hover:shadow-md transition-all">
+                <Card className="h-full border-border/80 shadow-sm group-hover:border-primary group-hover:shadow-md transition-all">
                   <CardContent className="p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold font-mono text-muted-foreground group-hover:text-[#087F70] dark:group-hover:text-[#18D6CF]">
+                      <span className="text-xs font-bold font-mono text-muted-foreground group-hover:text-primary">
                         {row.id}
                       </span>
                       <Badge className="bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-bold">
@@ -699,7 +582,7 @@ export const DocsPage: React.FC = () => {
                         <div className="h-full rounded-full bg-emerald-500" style={{ width: `${row.postScore}%` }} />
                       </div>
                     </div>
-                    <div className="pt-1 flex items-center justify-end gap-1 text-[11px] font-semibold text-[#087F70] dark:text-[#18D6CF]">
+                    <div className="pt-1 flex items-center justify-end gap-1 text-[11px] font-semibold text-primary">
                       <Play className="h-3 w-3 fill-current" />
                       <span>Run in Live Analyzer</span>
                       <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
@@ -730,14 +613,14 @@ export const DocsPage: React.FC = () => {
                         <td className="px-4 py-3.5 font-semibold text-foreground">
                           <Link
                             to={`/analyze?scenario=${row.scenarioParam}`}
-                            className="hover:text-[#087F70] dark:hover:text-[#18D6CF] hover:underline"
+                            className="hover:text-primary hover:underline"
                           >
                             {row.scenario}
                           </Link>
                         </td>
                         <td className="px-4 py-3.5 text-muted-foreground">
                           <div>{row.hazard}</div>
-                          <div className="text-[11px] font-semibold text-[#087F70] dark:text-[#18D6CF] mt-0.5">
+                          <div className="text-[11px] font-semibold text-primary mt-0.5">
                             {row.substitution}
                           </div>
                         </td>
@@ -751,21 +634,20 @@ export const DocsPage: React.FC = () => {
                           <Badge
                             className={
                               row.statusTone === 'success'
-                                ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-bold'
-                                : 'bg-sky-600/15 text-sky-700 dark:text-sky-300 border-sky-500/30 font-bold'
+                                ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                : 'bg-teal-600/15 text-teal-700 dark:text-teal-300 border-teal-500/30'
                             }
                           >
                             {row.reduction}
                           </Badge>
                         </td>
                         <td className="px-4 py-3.5 text-right">
-                          <Link
-                            to={`/analyze?scenario=${row.scenarioParam}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-[#087F70]/35 bg-[#087F70]/10 px-2.5 py-1 text-[11px] font-semibold text-[#087F70] dark:text-[#18D6CF] hover:bg-[#087F70] hover:text-white transition-colors"
-                          >
-                            <span>Run</span>
-                            <ArrowUpRight className="h-3 w-3" />
-                          </Link>
+                          <Button asChild size="sm" variant="ghost" className="h-7 text-xs font-semibold text-primary">
+                            <Link to={`/analyze?scenario=${row.scenarioParam}`}>
+                              <span>Run</span>
+                              <ArrowRight className="h-3 w-3 ml-1" />
+                            </Link>
+                          </Button>
                         </td>
                       </tr>
                     ))}
@@ -776,388 +658,300 @@ export const DocsPage: React.FC = () => {
           </Card>
         </section>
 
-        {/* Section 2: Documented Clinical Safeguards */}
-        <section id="safeguards" className="scroll-mt-20 space-y-5">
+        {/* Section 2: 5-Domain Deterministic Clinical Safeguards */}
+        <section id="safeguards" className="scroll-mt-24 space-y-5">
           <div>
-            <Badge variant="outline" className="mb-2 border-[#087F70]/40 text-[#087F70] dark:text-[#18D6CF]">
-              {isBn ? 'ডিটারমিনিস্টিক ক্লিনিক্যাল গার্ডরেইল' : 'Deterministic Safety Gates'}
+            <Badge variant="outline" className="mb-2 border-primary/40 text-primary">
+              {isBn ? '৫-ডোমেইন ক্লিনিক্যাল সেফগার্ড' : 'Deterministic Clinical Logic'}
             </Badge>
-            <h2 className="text-2xl font-bold flex items-center gap-2">
-              <ShieldAlert className="h-5 w-5 text-[#087F70] dark:text-[#18D6CF]" />
+            <h2 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+              <ShieldCheck className="h-5 w-5 text-primary" />
               <span>
                 {isBn
-                  ? 'নথিভুক্ত ৫-ডোমেইন ক্লিনিক্যাল ও এআই সেফগার্ড'
-                  : 'Documented 5-Domain Clinical & AI Safeguards'}
+                  ? '৫টি মৌলিক ডোমেইনে ডিটারমিনিস্টিক পেশেন্ট সেফটি গার্ডরেল'
+                  : '5-Domain Deterministic Clinical Safety Guardrails'}
               </span>
             </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-3xl">
               {isBn
-                ? 'সোর্স ফাইল লিংকে ক্লিক করে সরাসরি GitHub কোড বা অ্যাপের সংশ্লিষ্ট সেফটি স্ক্রিনে যেতে পারবেন।'
-                : 'Click any source code path to inspect its GitHub implementation, or test each clinical domain live in the app.'}
+                ? 'ব্ল্যাক-বক্স এআই ভুল এড়াতে ব্যাকএন্ডের `ClinicalGuardrailService` ডিটারমিনিস্টিক অ্যালগরিদমে এই ৫টি ডোমেইন নিশ্চিত করে।'
+                : 'To prevent black-box AI hallucinations, `ClinicalGuardrailService` applies deterministic rule validation across these 5 vital safety domains.'}
             </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {SAFEGUARD_DOMAINS.map((item) => {
-              const Icon = item.icon;
-              return (
-                <Card key={item.title} className="border-border/80 shadow-sm hover:border-[#087F70]/45 transition-colors flex flex-col justify-between">
-                  <div>
-                    <CardHeader className="pb-2">
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#087F70]/10 text-[#087F70] dark:text-[#18D6CF]">
-                          <Icon className="h-4 w-4" />
-                        </div>
-                        <Badge variant="outline" className="text-[10px]">
-                          {item.badge}
-                        </Badge>
-                      </div>
-                      <CardTitle className="text-base font-bold text-foreground">
-                        {isBn ? item.titleBn : item.title}
-                      </CardTitle>
-                      {isBn && (
-                        <CardDescription className="text-[11px] font-mono">{item.title}</CardDescription>
-                      )}
-                    </CardHeader>
-                    <CardContent className="text-xs text-muted-foreground leading-relaxed pb-3">
-                      <p>{item.detail}</p>
-                    </CardContent>
-                  </div>
-                  <div className="px-6 pb-4 pt-2 border-t border-border/60 flex items-center justify-between gap-2 text-[11px]">
-                    <a
-                      href={`${GITHUB_REPO}/blob/main/${item.source}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-mono text-[#087F70] dark:text-[#18D6CF] hover:underline truncate"
-                    >
-                      <span className="truncate">{item.source.split('/').pop()}</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" />
-                    </a>
-                    <Link
-                      to={item.appRoute}
-                      className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-[#087F70] dark:hover:text-[#18D6CF] shrink-0"
-                    >
-                      <span>Test Live</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </Link>
-                  </div>
-                </Card>
-              );
-            })}
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4 text-rose-500" />
+                  <span>1. Allergy Cross-Reactivity</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Penicillin <ArrowRight className="inline h-3 w-3" /> Cephalosporin (1st/2nd Gen) & Sulfa cross-sensitivity
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Detects beta-lactam side-chain allergen overlaps (e.g. Amoxicillin allergy with Cephradine or Cefuroxime).
+                </p>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  ALLERGY_CROSS_REACTIVITY
+                </Badge>
+              </CardContent>
+            </Card>
 
-            {/* Anti-Hallucination & Security Card */}
-            <Card className="border-[#087F70]/40 bg-gradient-to-br from-[#087F70]/10 via-transparent to-[#18D6CF]/5 shadow-sm flex flex-col justify-between">
-              <div>
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between gap-2 mb-1">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#087F70]/20 text-[#087F70] dark:text-[#18D6CF]">
-                      <Lock className="h-4 w-4" />
-                    </div>
-                    <Badge className="bg-[#087F70]/15 text-[#087F70] dark:text-[#18D6CF] border-[#087F70]/30 text-[10px]">
-                      AI Safety & Audit
-                    </Badge>
-                  </div>
-                  <CardTitle className="text-base font-bold">Anti-Hallucination, HITL & QR PDF</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-2.5 text-xs text-muted-foreground leading-relaxed pb-3">
-                  <p className="flex items-start gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                    <span>
-                      Two-stage DGDA grounding flags unmatched drug tokens as Unverified rather than hallucinating brands.
-                    </span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
-                    <span>
-                      Decompression bomb bounds, prompt-injection sanitization & OCR_DEGRADED_FALLBACK resilience.
-                    </span>
-                  </p>
-                  <p className="flex items-start gap-2">
-                    <QrCode className="h-3.5 w-3.5 text-[#087F70] dark:text-[#18D6CF] shrink-0 mt-0.5" />
-                    <span>
-                      Every exported A4 PDF embeds an offline vector QR code linking directly to the verified report ID.
-                    </span>
-                  </p>
-                </CardContent>
-              </div>
-              <div className="px-6 pb-4 pt-2 border-t border-border/60 flex items-center justify-between gap-2 text-[11px]">
-                <a
-                  href={`${GITHUB_REPO}/blob/main/backend/app/services/pdf_report_service.py`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 font-mono text-[#087F70] dark:text-[#18D6CF] hover:underline truncate"
-                >
-                  <span>pdf_report_service.py</span>
-                  <ExternalLink className="h-3 w-3 shrink-0" />
-                </a>
-                <Link
-                  to="/prescriptions"
-                  className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-[#087F70] dark:hover:text-[#18D6CF] shrink-0"
-                >
-                  <span>View Reports</span>
-                  <ArrowRight className="h-3 w-3" />
-                </Link>
-              </div>
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-amber-500" />
+                  <span>2. Renal Safety & eGFR Dosing</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  CKD Stage 3b-5 eGFR thresholds & Metformin/NSAID Deprescribing
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Flags Metformin at eGFR &lt;30 mL/min (Lactic Acidosis), Ketorolac &gt;5d course, and Spironolactone hyperkalemia risk.
+                </p>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  RENAL_IMPAIRMENT_CONTRAINDICATION
+                </Badge>
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <HeartPulse className="h-4 w-4 text-emerald-500" />
+                  <span>3. Hepatic Safety & Ceiling Limits</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Paracetamol 4g/day toxicity & Methotrexate/Statin liver monitoring
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Monitors cumulative Paracetamol intake across multiple brand combinations to prevent acute liver failure.
+                </p>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  HEPATIC_CEILING_LIMIT
+                </Badge>
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Lock className="h-4 w-4 text-purple-500" />
+                  <span>4. Pregnancy & Teratogenicity</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  FDA Category D/X & Teratogenic Drug Contraindications
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Blocks ACEi/ARB (Losartan, Ramipril), Statins, and Misoprostol during pregnancy with safer alternatives (Methyldopa, Labetalol).
+                </p>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  TERATOGENIC_PREGNANCY_RISK
+                </Badge>
+              </CardContent>
+            </Card>
+
+            <Card className="border-border/80 shadow-sm md:col-span-2 lg:col-span-2">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Baby className="h-4 w-4 text-blue-500" />
+                  <span>5. Pediatric Weight-Based Dosing & Reye's Syndrome</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Age &lt; 12 weight-proportional mg/kg/day dosing & Aspirin Reye Syndrome prohibition
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Automatically calculates precise mg/kg/day ceilings for pediatric syrup suspensions (e.g. Paracetamol 60mg/kg/day) and strictly prohibits Aspirin in viral fever due to fatal Reye syndrome risk.
+                </p>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  PEDIATRIC_REYES_SYNDROME_FATAL
+                </Badge>
+              </CardContent>
             </Card>
           </div>
         </section>
 
         {/* Section 3: Neuro-Symbolic Architecture */}
-        <section id="architecture" className="scroll-mt-20 space-y-5">
+        <section id="architecture" className="scroll-mt-24 space-y-5">
           <div>
-            <Badge variant="outline" className="mb-2 border-[#087F70]/40 text-[#087F70] dark:text-[#18D6CF]">
-              {isBn ? 'নিউরো-সিম্বলিক সিস্টেম ডিজাইন' : 'Neuro-Symbolic Architecture'}
+            <Badge variant="outline" className="mb-2 border-indigo-500/40 text-indigo-600 dark:text-indigo-400">
+              {isBn ? 'নিউরো-সিম্বলিক আর্কিটেকচার' : 'System Architecture'}
             </Badge>
-            <h2 className="text-2xl font-bold flex items-center gap-2">
-              <Brain className="h-5 w-5 text-[#087F70] dark:text-[#18D6CF]" />
-              <span>Clinical Knowledge Graph & 8-Stage Pipeline</span>
+            <h2 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+              <Cpu className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+              <span>
+                {isBn
+                  ? 'নিউরো-সিম্বলিক এআই এবং ৮-ধাপের সিডিএসএস প্রসেসিং পাইপলাইন'
+                  : 'Neuro-Symbolic AI & 8-Stage CDSS Processing Architecture'}
+              </span>
             </h2>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-              Hybrid architecture combining Vision LLM OCR, deterministic pharmacological rules, Multi-Output XGBoost, and SHAP feature attributions.
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-3xl">
+              {isBn
+                ? 'গভীর নিউরাল নেটওয়ার্ক (Vision LLM & XGBoost) এবং ডিটারমিনিস্টিক সিম্বলিক নলেজ গ্রাফের সমন্বয়ে গঠিত।'
+                : 'Combines deep perception (Vision LLM OCR) and tabular prediction (XGBoost) with deterministic symbolic medical knowledge graphs.'}
             </p>
           </div>
 
-          {/* Clickable 3-Pillar Cards */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {NEURO_SYMBOLIC_PILLARS.map((pillar) => {
-              const Icon = pillar.icon;
-              return (
-                <Link key={pillar.title} to={pillar.to} className="group block">
-                  <Card className="h-full border-border/80 shadow-sm group-hover:border-[#087F70] transition-all">
-                    <CardContent className="p-4 space-y-2.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <Badge className="bg-[#087F70]/15 text-[#087F70] dark:text-[#18D6CF] border-[#087F70]/30 text-[11px]">
-                          {pillar.tag}
-                        </Badge>
-                        <Icon className="h-4 w-4 text-[#087F70] dark:text-[#18D6CF]" />
-                      </div>
-                      <h3 className="text-sm font-bold text-foreground">{pillar.title}</h3>
-                      <p className="text-xs text-muted-foreground leading-relaxed">{pillar.summary}</p>
-                      <div className="pt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-[#087F70] dark:text-[#18D6CF]">
-                        <span>{pillar.cta}</span>
-                        <ArrowRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform" />
-                      </div>
-                    </CardContent>
-                  </Card>
-                </Link>
-              );
-            })}
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-            <Card className="lg:col-span-2 border-border/80 shadow-sm">
-              <CardHeader className="pb-3">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-[#087F70] dark:text-[#18D6CF]" />
-                  <span>8-Stage Clinical Audit Execution Flow</span>
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-amber-500" />
+                  <span>Layer 1: Resilient Vision LLM</span>
                 </CardTitle>
               </CardHeader>
-              <CardContent className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {PIPELINE_STAGES.map((stage) => (
-                  <Link
-                    key={stage.step}
-                    to={stage.to}
-                    className="group flex items-start gap-3 rounded-xl border border-border bg-muted/35 p-3 hover:border-[#087F70]/60 hover:bg-muted/60 transition-all"
-                  >
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#087F70]/15 font-mono text-xs font-bold text-[#087F70] dark:text-[#18D6CF]">
-                      {stage.step}
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="text-xs font-bold text-foreground group-hover:text-[#087F70] dark:group-hover:text-[#18D6CF]">
-                          {stage.title}
-                        </span>
-                        <ArrowUpRight className="h-3 w-3 shrink-0 opacity-0 group-hover:opacity-100 text-[#087F70] transition-opacity" />
-                      </div>
-                      <div className="text-[11px] text-muted-foreground leading-snug mt-0.5">{stage.detail}</div>
-                    </div>
-                  </Link>
-                ))}
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Multimodal vision extraction with strong-only cascading fallback across Gemini 2.5 Flash, Gemini Pro, and OpenRouter Vision models.
+                </p>
+                <div className="rounded bg-muted/60 p-2 font-mono text-[10px]">
+                  ResilientExtractor <ArrowRight className="inline h-3 w-3" /> Schema-Guided JSON
+                </div>
               </CardContent>
             </Card>
 
-            <Card className="border-border/80 shadow-sm flex flex-col justify-between">
-              <CardHeader className="pb-3">
-                <div className="flex items-center justify-between gap-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <Cpu className="h-4 w-4 text-[#087F70] dark:text-[#18D6CF]" />
-                    <span>Verification & Test Harness</span>
-                  </CardTitle>
-                  <button
-                    type="button"
-                    onClick={handleCopyCommands}
-                    className="inline-flex items-center gap-1 rounded-md border border-border px-2 py-1 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-muted"
-                  >
-                    {copiedCmd ? <Check className="h-3 w-3 text-emerald-500" /> : <Copy className="h-3 w-3" />}
-                    <span>{copiedCmd ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-                <CardDescription className="text-xs">
-                  Reproducible automated verification suites
-                </CardDescription>
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <Database className="h-4 w-4 text-primary" />
+                  <span>Layer 2: DGDA Grounding (408 Drugs)</span>
+                </CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs">
-                <div className="rounded-xl bg-slate-950 text-emerald-300 p-3.5 font-mono space-y-1.5 overflow-x-auto border border-slate-800">
-                  <div className="text-slate-400"># AI Engine Resilience (18 passed)</div>
-                  <div>pytest ai_engine/tests/</div>
-                  <div className="pt-1 text-slate-400"># Backend Clinical, i18n & QR PDF</div>
-                  <div>pytest backend/tests/</div>
-                  <div className="pt-1 text-slate-400"># Frontend UI & /docs Tests (49 passed)</div>
-                  <div>npm test</div>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  O(1) in-memory index maps extracted brand names to 408 official DGDA drugs and generic active ingredients with normalization confidence.
+                </p>
+                <div className="rounded bg-muted/60 p-2 font-mono text-[10px]">
+                  bd_drugs_data.py <ArrowRight className="inline h-3 w-3" /> Exact & Token Matching
                 </div>
+              </CardContent>
+            </Card>
 
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                    Referenced Clinical Guidelines
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {CLINICAL_STANDARDS.map((std) => (
-                      <Link key={std.name} to="/clinical-knowledge">
-                        <Badge variant="outline" className="text-[10px] hover:border-[#087F70] cursor-pointer">
-                          {std.name} · {std.scope}
-                        </Badge>
-                      </Link>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <Button asChild size="sm" variant="outline" className="text-xs flex-1">
-                    <Link to="/clinical-knowledge">
-                      <BookOpen className="h-3.5 w-3.5 mr-1.5" />
-                      Clinical Knowledge
-                    </Link>
-                  </Button>
-                  <Button asChild size="sm" variant="outline" className="text-xs flex-1">
-                    <Link to="/dashboard">
-                      <FlaskConical className="h-3.5 w-3.5 mr-1.5" />
-                      Live Dashboard
-                    </Link>
-                  </Button>
+            <Card className="border-border/80 shadow-sm">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-bold flex items-center gap-2">
+                  <Brain className="h-4 w-4 text-purple-500" />
+                  <span>Layer 3: XGBoost ML + SHAP</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="text-xs space-y-2 text-muted-foreground">
+                <p>
+                  Multi-output XGBoost models compute adverse event probabilities, explained visually with organ-filterable SHAP waterfall feature attributions.
+                </p>
+                <div className="rounded bg-muted/60 p-2 font-mono text-[10px]">
+                  XGBoost Classifier <ArrowRight className="inline h-3 w-3" /> SHAP Feature Impact
                 </div>
               </CardContent>
             </Card>
           </div>
         </section>
 
-        {/* Section 4: REST API Contract + FastAPI Swagger Launchpad */}
-        <section id="api-contract" className="scroll-mt-20 space-y-5">
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        {/* Section 4: Live REST API Contract & Swagger */}
+        <section id="api-contract" className="scroll-mt-24 space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <Badge variant="outline" className="mb-2 border-[#087F70]/40 text-[#087F70] dark:text-[#18D6CF]">
-                {isBn ? 'ফাস্টএপিআই + লাইভ সোয়াগার' : 'FastAPI OpenAPI Integration'}
+              <Badge variant="outline" className="mb-2 border-teal-500/40 text-teal-600 dark:text-teal-400">
+                {isBn ? 'REST API নির্দেশিকা' : 'FastAPI OpenAPI Specs'}
               </Badge>
-              <h2 className="text-2xl font-bold flex items-center gap-2">
-                <FileCode2 className="h-5 w-5 text-[#087F70] dark:text-[#18D6CF]" />
-                <span>REST API Contract Explorer</span>
+              <h2 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+                <FileCode2 className="h-5 w-5 text-teal-600 dark:text-teal-400" />
+                <span>
+                  {isBn
+                    ? 'লাইভ REST API এন্ডপয়েন্ট ও Swagger নির্দেশিকা'
+                    : 'Live REST API Endpoints & Swagger Specifications'}
+                </span>
               </h2>
-              <p className="text-xs sm:text-sm text-muted-foreground mt-1">
-                Click any endpoint path to open it in FastAPI / Swagger UI, or jump directly to the live UI feature.
+              <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-3xl">
+                {isBn
+                  ? 'নিচের যেকোনো এন্ডপয়েন্টে ক্লিক করে ইন্টারঅ্যাক্টিভ Swagger UI-তে টেস্ট করতে পারেন।'
+                  : 'Filter and inspect official FastAPI endpoints. Click any Swagger link to test live requests directly in your browser.'}
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <Button asChild size="sm" className="bg-[#087F70] hover:bg-[#06685C] text-white text-xs gap-1.5">
-                <a href={`${API_BASE_URL}/docs`} target="_blank" rel="noreferrer">
-                  <span>Open Live Swagger UI (/docs)</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </Button>
-              <Button asChild size="sm" variant="outline" className="text-xs gap-1.5">
-                <a href={`${API_BASE_URL}/redoc`} target="_blank" rel="noreferrer">
-                  <span>ReDoc (/redoc)</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              </Button>
+            <div className="flex items-center gap-2">
+              <div className="relative">
+                <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
+                <Input
+                  type="text"
+                  placeholder={isBn ? 'এন্ডপয়েন্ট খুঁজুন...' : 'Search endpoints...'}
+                  value={endpointQuery}
+                  onChange={(e) => setEndpointQuery(e.target.value)}
+                  className="h-8.5 w-48 sm:w-64 pl-8 text-xs"
+                />
+              </div>
+
+              <div className="flex items-center rounded-lg border border-border bg-muted p-0.5 text-xs font-semibold">
+                {(['ALL', 'GET', 'POST'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setMethodFilter(m)}
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      methodFilter === m ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* Search & Method Filter Bar */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="inline-flex rounded-lg border border-border bg-muted/40 p-1 w-fit">
-              {(['ALL', 'GET', 'POST'] as const).map((method) => (
-                <button
-                  key={method}
-                  type="button"
-                  onClick={() => setMethodFilter(method)}
-                  className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${
-                    methodFilter === method
-                      ? 'bg-background text-foreground shadow-sm'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  {method}
-                </button>
-              ))}
-            </div>
-
-            <div className="relative w-full sm:w-96">
-              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
-                value={endpointQuery}
-                onChange={(e) => setEndpointQuery(e.target.value)}
-                placeholder="Filter endpoints (e.g. pdf, review, analyze)..."
-                aria-label="Filter endpoints"
-                className="w-full rounded-lg border border-border bg-background pl-9 pr-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-[#087F70]"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          <div className="grid grid-cols-1 gap-3">
             {filteredEndpoints.map((ep) => (
-              <Card key={`${ep.method}-${ep.path}`} className="border-border/80 shadow-sm hover:border-[#087F70]/45 transition-colors flex flex-col justify-between">
-                <CardContent className="p-4 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <a
-                      href={ep.liveHref}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="group flex items-center gap-2 min-w-0 hover:text-[#087F70] dark:hover:text-[#18D6CF]"
-                    >
+              <Card key={ep.path} className="border-border/80 shadow-sm hover:border-primary/50 transition-colors">
+                <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
                       <Badge
                         className={
-                          ep.method === 'POST'
-                            ? 'bg-sky-600/15 text-sky-700 dark:text-sky-300 border-sky-500/30 font-mono text-[11px]'
-                            : 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-mono text-[11px]'
+                          ep.method === 'GET'
+                            ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30 font-mono font-bold'
+                            : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30 font-mono font-bold'
                         }
                       >
                         {ep.method}
                       </Badge>
-                      <code className="text-xs font-mono font-semibold text-foreground group-hover:text-[#087F70] dark:group-hover:text-[#18D6CF] group-hover:underline truncate">
-                        {ep.path}
-                      </code>
-                      <ExternalLink className="h-3 w-3 shrink-0 opacity-50 group-hover:opacity-100" />
-                    </a>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <Badge variant="outline" className="text-[10px]">
+                      <span className="font-mono text-xs font-bold text-foreground truncate">{ep.path}</span>
+                      <Badge variant="secondary" className="text-[10px] font-semibold">
                         {ep.tag}
                       </Badge>
                       <Badge variant="outline" className="text-[10px] text-muted-foreground">
-                        {ep.auth}
+                        Auth: {ep.auth}
                       </Badge>
                     </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {isBn ? ep.summaryBn : ep.summary}
+                    </p>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
-                    {isBn ? ep.summaryBn : ep.summary}
-                  </p>
-                  <div className="pt-1 flex items-center justify-between gap-2 border-t border-border/50 text-[11px]">
+
+                  <div className="flex items-center gap-2 shrink-0">
                     <a
                       href={ep.liveHref}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-[#087F70] dark:text-[#18D6CF] hover:underline"
+                      className="inline-flex items-center gap-1 rounded-lg border border-border bg-muted/60 px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-muted hover:text-primary transition-colors"
                     >
-                      <span>{ep.method === 'GET' && !ep.path.includes('{id}') ? 'Open Live Endpoint' : 'Open in Swagger'}</span>
+                      <span>Swagger</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
-                    <Link
-                      to={ep.appRoute}
-                      className="inline-flex items-center gap-1 font-semibold text-foreground hover:text-[#087F70] dark:hover:text-[#18D6CF]"
-                    >
-                      <span>{ep.appRouteLabel}</span>
-                      <ArrowRight className="h-3 w-3" />
-                    </Link>
+                    <Button asChild size="sm" variant="outline" className="h-7 text-xs font-semibold">
+                      <Link to={ep.appRoute}>
+                        <span>{ep.appRouteLabel}</span>
+                        <ArrowRight className="h-3 w-3 ml-1" />
+                      </Link>
+                    </Button>
                   </div>
                 </CardContent>
               </Card>
@@ -1165,37 +959,93 @@ export const DocsPage: React.FC = () => {
           </div>
         </section>
 
-        {/* Clinical Notice & Repo Reference Footer Banner */}
-        <Card className="border-amber-500/30 bg-amber-500/5">
-          <CardContent className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-muted-foreground">
-            <div className="flex items-start gap-3">
-              <Sparkles className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <a
-                  href={`${GITHUB_REPO}/blob/main/docs/CLINICAL_SAFEGUARDS.md`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="font-semibold text-foreground hover:text-[#087F70] dark:hover:text-[#18D6CF] inline-flex items-center gap-1.5 hover:underline"
+        {/* Section 5: CLI Test Suite & Verification */}
+        <section id="cli-eval" className="scroll-mt-24 space-y-5">
+          <div>
+            <Badge variant="outline" className="mb-2 border-amber-500/40 text-amber-600 dark:text-amber-400">
+              {isBn ? 'অটোমেটেড টেস্ট ভেরিফিকেশন' : 'Automated Verification'}
+            </Badge>
+            <h2 className="text-2xl font-bold flex items-center gap-2 text-foreground">
+              <FlaskConical className="h-5 w-5 text-amber-600 dark:text-amber-400" />
+              <span>
+                {isBn
+                  ? 'কমান্ড লাইন টেস্ট স্যুট ও ১০০% পাস রিপোর্ট'
+                  : 'Automated Test Suite & Verification Commands'}
+              </span>
+            </h2>
+            <p className="text-xs sm:text-sm text-muted-foreground mt-1 max-w-3xl">
+              {isBn
+                ? 'আইআইওটি, এআই ভিশন এবং সিডিএসএস ব্যাকএন্ডের ১০৭/১০৭টি টেস্ট কেস সম্পূর্ণ গ্রিন ও পাস করেছে।'
+                : 'Copy and execute these exact command-line test suites to verify AI Vision OCR, Clinical Guardrails, and FastAPI API routes (107/107 passed).'
+              }
+            </p>
+          </div>
+
+          <Card className="border-border/80 bg-slate-950 text-slate-100 shadow-md">
+            <CardHeader className="pb-3 border-b border-slate-800">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-sm font-mono text-emerald-400 flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>107 / 107 Passed · 0 Warnings</span>
+                </CardTitle>
+                <button
+                  type="button"
+                  onClick={handleCopyCommands}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1 text-xs font-semibold text-slate-200 hover:bg-slate-800 transition-colors"
                 >
-                  <FileText className="h-3.5 w-3.5 text-[#087F70] dark:text-[#18D6CF]" />
-                  <span>Repository Reference: docs/CLINICAL_SAFEGUARDS.md</span>
-                  <ExternalLink className="h-3 w-3" />
-                </a>
-                <p>{MEDICAL_SAFETY_DISCLAIMER}</p>
+                  {copiedCmd ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Copy Commands</span>
+                    </>
+                  )}
+                </button>
               </div>
-            </div>
-            <a
-              href={GITHUB_REPO}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-border bg-background px-3 py-2 font-semibold text-foreground hover:border-[#087F70] transition-colors"
-            >
-              <span>GitHub Repo</span>
-              <ExternalLink className="h-3.5 w-3.5 text-[#087F70]" />
-            </a>
-          </CardContent>
-        </Card>
-      </main>
+            </CardHeader>
+            <CardContent className="p-4 font-mono text-xs space-y-3">
+              <div className="space-y-1">
+                <div className="text-slate-400"># 1. Run AI Engine Vision OCR Unit Tests (18 test cases)</div>
+                <div className="text-amber-300 font-bold">pytest ai_engine/tests/</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-slate-400"># 2. Run FastAPI Backend & Guardrail Tests (52 test cases)</div>
+                <div className="text-amber-300 font-bold">pytest backend/tests/</div>
+              </div>
+              <div className="space-y-1">
+                <div className="text-slate-400"># 3. Run Frontend Vitest UI Test Suite (37 test cases)</div>
+                <div className="text-amber-300 font-bold">npm test</div>
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Medical Safety Footer Banner */}
+          <Card className="border-amber-500/30 bg-amber-500/5 dark:bg-amber-500/10 shadow-xs">
+            <CardContent className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs">
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5 font-bold text-amber-800 dark:text-amber-300">
+                  <ShieldAlert className="h-4 w-4" />
+                  <span>Clinical Decision Support System (CDSS) Advisory Notice</span>
+                </div>
+                <p className="text-muted-foreground">{MEDICAL_SAFETY_DISCLAIMER}</p>
+              </div>
+              <a
+                href={GITHUB_REPO}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 shrink-0 rounded-lg border border-border bg-card px-3 py-1.5 font-semibold text-foreground hover:border-primary transition-colors"
+              >
+                <span>GitHub Repository</span>
+                <ExternalLink className="h-3.5 w-3.5 text-primary" />
+              </a>
+            </CardContent>
+          </Card>
+        </section>
+      </div>
     </div>
   );
 };
