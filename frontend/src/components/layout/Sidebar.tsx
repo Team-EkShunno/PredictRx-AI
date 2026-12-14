@@ -71,7 +71,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badgeText: isBn ? 'অডিও' : 'AUDIO',
     },
     {
-      name: t('sidebar.docs', { ns: 'navigation', defaultValue: 'System Documentation' }),
+      name: isBn
+        ? t('sidebar.docs', { ns: 'navigation', defaultValue: 'সিস্টেম ডকুমেন্টেশন' })
+        : t('sidebar.docs', { ns: 'navigation', defaultValue: 'System Documentation' }),
       path: '/docs',
       icon: FileText,
     },

@@ -9,6 +9,7 @@
     "reports": "Clinical Reports",
     "banglaCompanion": "Patient Medication Guide",
     "patientCompanion": "Patient Medication Guide",
+    "docs": "System Documentation",
     "pitchDeck": "Pitch Deck (10-Slide)",
     "settings": "System Settings",
     "collapse": "Collapse sidebar",
@@ -35,6 +36,7 @@
       "clinicalRisk": "Explainable Clinical Risk & SHAP Analysis",
       "reports": "Verified Clinical Decision Reports",
       "banglaCompanion": "Bangla Patient Companion (সহজ বাংলা নির্দেশিকা)",
+      "docs": "System & Clinical Safeguards Documentation",
       "settings": "System Settings & Operational Preferences",
       "default": "Clinical Decision Support System"
     },

@@ -92,6 +92,12 @@ export const TopNav: React.FC<TopNavProps> = ({ onOpenMobile }) => {
           title: t('header.titles.banglaCompanion', { ns: 'navigation', defaultValue: 'Bangla Patient Companion (সহজ বাংলা নির্দেশিকা)' }),
           category: t('header.categories.literacy', { ns: 'navigation', defaultValue: 'Patient Literacy' }),
         };
+      case '/docs':
+      case '/documentation':
+        return {
+          title: t('header.titles.docs', { ns: 'navigation', defaultValue: 'System & Clinical Safeguards Documentation' }),
+          category: t('header.categories.documentation', { ns: 'navigation', defaultValue: 'Documentation' }),
+        };
       case '/settings':
         return {
           title: t('header.titles.settings', { ns: 'navigation', defaultValue: 'System Settings & Operational Preferences' }),
