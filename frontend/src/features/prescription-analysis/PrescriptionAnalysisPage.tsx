@@ -38,6 +38,7 @@ import { Alert, AlertTitle, AlertDescription } from '@/components/ui/alert';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { ShapWaterfallChart } from '@/components/clinical/ShapWaterfallChart';
 import { ClinicalKnowledgeGraph } from '@/components/clinical/ClinicalKnowledgeGraph';
+import { ClinicalPipelineTrace } from '@/components/clinical/ClinicalPipelineTrace';
 import { RiskGaugeCard } from '@/components/clinical/RiskGaugeCard';
 import { BanglaPatientCompanion } from '@/components/clinical/BanglaPatientCompanion';
 import { ClinicianReviewModal } from '@/components/clinical/ClinicianReviewModal';
@@ -1287,6 +1288,9 @@ export const PrescriptionAnalysisPage: React.FC = () => {
               )}
             </div>
           )}
+
+          {/* Compact 6-Stage Clinical Agent Pipeline Trace */}
+          <ClinicalPipelineTrace result={analysisResult} privacyMode={privacyMode} />
 
           {/* Tabbed Results Layout */}
           <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
