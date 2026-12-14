@@ -19,6 +19,7 @@ import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { getPatientById, getPatientPrescriptions } from '@/services/patientService';
+import { PatientRiskTrendChart } from '@/components/clinical/PatientRiskTrendChart';
 import { Patient, PrescriptionAnalysisResult } from '@/types';
 import { formatDate } from '@/lib/utils';
 
@@ -143,6 +144,9 @@ export const PatientDetailPage: React.FC = () => {
           </CardContent>
         </Card>
       </div>
+
+      {/* Longitudinal Risk & Biomarker Trend */}
+      <PatientRiskTrendChart prescriptions={prescriptions} patient={patient} />
 
       {/* Conditions & Prescriptions History */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
