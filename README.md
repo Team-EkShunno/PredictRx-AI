@@ -8,18 +8,24 @@
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16--Alpine-336791.svg?style=flat&logo=postgresql&logoColor=white)](https://www.postgresql.org)
 [![Docker](https://img.shields.io/badge/Docker-Orchestrated-2496ED.svg?style=flat&logo=docker&logoColor=white)](https://www.docker.com)
 [![TailwindCSS](https://img.shields.io/badge/Tailwind-3.4+-38B2AC.svg?style=flat&logo=tailwind-css&logoColor=white)](https://tailwindcss.com)
-[![Backend Tests](https://img.shields.io/badge/Pytest-52%2F52%20Passed-brightgreen.svg?style=flat&logo=pytest&logoColor=white)](backend/tests/)
-[![Frontend Tests](https://img.shields.io/badge/Vitest-37%2F37%20Passed-brightgreen.svg?style=flat&logo=vitest&logoColor=white)](frontend/src/test/)
-[![AI Engine Tests](https://img.shields.io/badge/AI%20Engine-18%2F18%20Passed-brightgreen.svg?style=flat&logo=pytest&logoColor=white)](ai_engine/tests/)
-[![Total Tests](https://img.shields.io/badge/Total%20Tests-107%2F107%20Passed%20(100%25)-brightgreen.svg?style=flat&logo=checkmarx&logoColor=white)]()
+[![Backend Tests](https://img.shields.io/badge/Pytest-95%2F95%20Passed-brightgreen.svg?style=flat&logo=pytest&logoColor=white)](backend/tests/)
+[![Frontend Tests](https://img.shields.io/badge/Vitest-56%2F56%20Passed-brightgreen.svg?style=flat&logo=vitest&logoColor=white)](frontend/src/test/)
+[![AI Engine Tests](https://img.shields.io/badge/AI%20Engine-35%2F35%20Passed-brightgreen.svg?style=flat&logo=pytest&logoColor=white)](ai_engine/tests/)
+[![Total Tests](https://img.shields.io/badge/Total%20Tests-186%2F186%20Passed%20(100%25)-brightgreen.svg?style=flat&logo=checkmarx&logoColor=white)](docs/VALIDATION_AND_SAFEGUARDS.md)
+
+### 🔗 Quick Links (AIBC 2026 — HealthSphere AI: PredictRx Track)
+- **Live Production App:** [https://predict-rx.up.railway.app](https://predict-rx.up.railway.app)
+- **Interactive Pitch Deck:** [frontend/public/pitch_deck.html](frontend/public/pitch_deck.html) ([Live Deck](https://predict-rx.up.railway.app/pitch_deck.html))
+- **Validation & Safeguards Benchmark Report:** [docs/VALIDATION_AND_SAFEGUARDS.md](docs/VALIDATION_AND_SAFEGUARDS.md)
 
 ---
 
 ## 📑 Table of Contents
 
 1. [Executive Summary & Mission](#-1-executive-summary--mission)
-2. [Core Philosophy: "AI Reads, Rules Decide"](#-2-core-philosophy-ai-reads-rules-decide)
-3. [The 5-Layer Neuro-Symbolic Intelligence Pipeline](#-3-the-5-layer-neuro-symbolic-intelligence-pipeline)
+2. [Team Ekshunno — Mandatory AIBC 2026 Roles](#-team-ekshunno--mandatory-aibc-2026-roles)
+3. [Core Philosophy: "AI Reads, Rules Decide"](#-2-core-philosophy-ai-reads-rules-decide)
+4. [The 6-Stage Neuro-Symbolic Clinical AI Pipeline](#-3-the-6-stage-neuro-symbolic-clinical-ai-pipeline)
 4. [Full-Stack System Architecture](#-4-full-stack-system-architecture)
 5. [Single-Command Docker Quick Start](#-5-single-command-docker-quick-start)
 6. [Application Access Directory & Port Map](#-6-application-access-directory--port-map)
@@ -41,16 +47,27 @@ In Bangladesh, over **170 million citizens** are served by approximately **200,0
 **PredictRx-AI (PredictRx BD)** is an enterprise **Clinical Decision Support System (CDSS)** specifically engineered for this ecosystem. It combines multimodal vision OCR, localized drug catalog mapping (DGDA), deterministic clinical pharmacology rules, explainable artificial intelligence (SHAP XAI), and a bilingual patient companion (Bangla + English with Web Speech API audio narration).
 
 ### Key Clinical Capabilities:
-- **Multimodal Vision OCR + OpenCV CLAHE & Deskew**: Ingests photographic images and PDFs of handwritten or printed prescriptions with `OpenCV` (CLAHE contrast normalization, tilt deskew, unsharp masking) + True Multi-View 3-Pass Voting and Two-Stage DGDA Grounding (408+ catalog self-correction).
-- **BD Drug Normalization**: Resolves local trade names to international generics (*Bizoran 5/20* $\rightarrow$ *Amlodipine + Olmesartan*, *Rolac 10* $\rightarrow$ *Ketorolac*) across both prescription analysis and the Drug Interaction Checker.
-- **Bangla Dosage Syntax Parsing**: Decodes localized timing patterns (`১+০+১`, `২ চামচ x ৩ বার`, `খাবার ৩০ মিনিট আগে`).
-- **Ceiling & Duration Safety Enforcement**: Detects dangerous duration overruns (e.g., Ketorolac prescribed for 14 days vs. the strict 5-day ceiling).
-- **Polypharmacy & Interaction Screening**: Flags contraindications, drug-disease collisions, and cumulative organ toxicity via 5-domain deterministic guardrails.
-- **Dynamic Hybrid Clinical RAG**: Retrieves patient-specific guideline citations (KDIGO 2024, BNF 86, ADA 2025, CMAJ, AGS Beers, DGDA) using BM25 + character n-gram similarity.
-- **Multi-Output XGBoost + Explainable AI (SHAP Waterfall)**: Predicts calibrated AKI, GI Bleed, and Cardiovascular risk heads with organ-filterable SHAP waterfall attributions.
-- **HITL Inline Medication Editor & Clinician Sign-Off**: Allows clinicians to edit extracted medicines inline and re-run Layer-2 CDSS without re-calling Vision OCR, with BMDC registration capture and immutable audit logging.
-- **Bangla Patient Companion & WeasyPrint Bangla PDF**: Generates simplified Bengali dosing cards with gTTS/Web Speech narration and native Bengali Pango/HarfBuzz PDF reports.
-- **Production SRE & Security Hardening**: Redis-backed sliding-window rate limiting & smart cache, OWASP security headers, `/ready` readiness probe, and Locust load testing (`load_tests/locustfile.py`).
+- **4-Tier Cascading Vision OCR + OpenCV Preprocessing**: Ingests prescription photos/PDFs with EXIF correction, `1280px` JPEG compression, OpenCV CLAHE/Deskew/Unsharp masking, and fail-closed cascade (`gemini_primary` $\rightarrow$ `gemini_backup` $\rightarrow$ `github_models` $\rightarrow$ `github_models_fallback`).
+- **408+ DGDA Brands + NIH RxNorm Fallback**: Resolves local trade names (*Bizoran 5/20* $\rightarrow$ *Amlodipine + Olmesartan*, *Rolac 10* $\rightarrow$ *Ketorolac*) in `O(1)` time, with deterministic **NIH RxNorm REST API** fallback for global generics.
+- **Bangla Dosage Syntax Parsing**: Decodes localized timing patterns (`১+০+১`, `1-0-1`, `a/c`, `p/c`, `morning`, `night`/`bedtime`, `২ চামচ x ৩ বার`).
+- **Interactive 4-Layer Clinical Knowledge Graph**: Visualizes `Brand/Generic → Drug Class → Patient Context → Risk & Safe Alternatives` for every prescription.
+- **Deterministic Guardrails & Class-to-Class DDI Engine**: Flags duration ceilings (e.g., Ketorolac >5 days), Triple Whammy, therapeutic duplication, and 5-domain contraindications (Allergy, CKD/eGFR, Hepatic, Pregnancy, Pediatric).
+- **Multi-Output XGBoost v2.0.0 + SHAP Waterfall**: Predicts AKI (`R² 0.9872`), GI Bleed (`R² 0.9912`), and Cardiovascular (`R² 0.9838`) risk heads with SHAP `TreeExplainer` attributions.
+- **Longitudinal Patient Risk & Lab Trend**: Tracks `eGFR`, `HbA1c`, and `S.Cr` trajectories across patient visits.
+- **Bangla Companion, HL7 FHIR R4 & De-Identified Privacy Mode**: Provides Bangla TTS/SMS/printable cards, **HL7 FHIR R4** Bundle export, client-side **De-identified Mode** (`privacyMask.ts` with FHIR `MASKED` security tags), and `TrustSafeguardsCard`.
+- **Production SRE & HITL Governance**: BMDC clinician sign-off (`ClinicianReviewModal`), immutable `AuditLog`, Redis rate limiting, OWASP headers, and Locust load testing ([load_tests/locustfile.py](load_tests/locustfile.py)).
+
+---
+
+## 👥 Team Ekshunno — Mandatory AIBC 2026 Roles
+
+| AIBC 2026 Execution Role | Team Member | Core Responsibilities |
+|---|---|---|
+| **Team Leader / Coordinator** | **KAIUM AHMED** | System architecture, Neuro-Symbolic pipeline orchestration, clinical safety strategy & delivery |
+| **Business Analyst / Data Scientist** | **Tahrima Hoque** | `MultiOutputXGBRegressor v2.0.0` calibration, SHAP explainability, clinical validation benchmarks & GTM |
+| **UI/UX / Frontend Developer** | **MD. MOKTADUR RAHMAN** | React 19 + TypeScript UI, Knowledge Graph, Lab Trend charts, Bangla/Dark defaults & HL7 FHIR R4 export |
+| **Backend / Data Engineer** | **TOFAYEL AHMED** | FastAPI, PostgreSQL/DGDA catalog, NIH RxNorm integration, deterministic DDI rules & Redis SRE |
+| **Presentation / Communication Lead** | **M TAREK RAHMAN** | Clinical storytelling, stakeholder pitch, live demo orchestration & judge Q&A alignment |
 
 ---
 
@@ -84,48 +101,27 @@ PredictRx-AI is **not** a generic LLM wrapper or conversational chatbot. In medi
 
 ---
 
-## ⚡ 3. The 5-Layer Neuro-Symbolic Intelligence Pipeline
+## ⚡ 3. The 6-Stage Neuro-Symbolic Clinical AI Pipeline
 
 ```mermaid
 flowchart TD
-    subgraph L1["Layer 1: Multimodal Vision & Syntax"]
-        A["📸 Prescription Image / PDF"] --> B["Vision OCR Extraction"]
-        B --> C["Bangla Dosage Syntax Parser\n(১+০+১, 1-0-1, চামচ, খাবার আগে)"]
-        C --> D["Hard Ceiling & Duration Checks\n(e.g., Ketorolac max 5 days)"]
-    end
-
-    subgraph L2["Layer 2: BD Drug Normalization & Polypharmacy"]
-        D --> E["DGDA Bangladesh Drug Catalog\n(Brand-to-Generic Mapping)"]
-        E --> F["Pairwise Interaction Matrix\n& Multi-Drug Screening"]
-    end
-
-    subgraph L3["Layer 3: Evidence-Backed Clinical RAG"]
-        F --> G["Guideline Knowledge Base\n(KDIGO 2024, BNF, CMAJ, Beers)"]
-        G --> H["PMCID / DOI Citation Tagging"]
-    end
-
-    subgraph L4["Layer 4: Clinical Risk Prediction & SHAP XAI"]
-        H --> I["Patient Clinical Context\n(eGFR, Creatinine, Comorbidities)"]
-        I --> J["Predictive Risk Engine\n(AKI %, GI Bleed %, Hepatic %)"]
-        J --> K["SHAP Feature Importance\n(Waterfall Attribution)"]
-    end
-
-    subgraph L5["Layer 5: Safe Alternatives & Bangla Companion"]
-        K --> L["Organ-Sparing Alternative Engine\n(e.g. Paracetamol / Napa Extend)"]
-        L --> M["Bilingual Patient Companion\n(Bangla Voice TTS + Schedule Card)"]
-        M --> N["👨‍⚕️ Clinician Review & BMDC Sign-Off"]
-    end
+    S1["1. Vision OCR Stage\n4-Tier Cascading Vision LLM + OpenCV Preprocessing\nBD Syntax (১+০+১, a/c, p/c)"] --> S2["2. Normalization Stage\n408+ DGDA Brands + NIH RxNorm Fallback"]
+    S2 --> S3["3. Knowledge Graph & Guardrails Stage\n4-Layer Clinical Knowledge Graph\n(Brand/Generic → Class → Context → Risk/Alternatives)\n+ Deterministic DDI / CKD / Allergy Guardrails"]
+    S3 --> S4["4. Predictive ML & Explainability Stage\nMultiOutputXGBRegressor v2.0.0\n+ SHAP TreeExplainer Waterfall"]
+    S4 --> S5["5. Longitudinal Care Stage\nPatient Risk & Lab Trend Tracking\n(eGFR, HbA1c, S.Cr across visits)"]
+    S5 --> S6["6. Localization, Interoperability & Privacy Stage\nBangla Companion (TTS/SMS/Print) + HL7 FHIR R4\n+ De-identified Mode (PII Masking & MASKED Tag)"]
 ```
 
-### Detailed Layer Breakdown:
+### Detailed 6-Stage Breakdown:
 
-| Layer | Responsibility | Underlying Technology / Guidelines |
+| Stage | Responsibility | Underlying Technology / Safeguards |
 |---|---|---|
-| **Layer 1: Vision & Syntax** | Multimodal OCR, localized Bengali number decoding (`০-৯` $\rightarrow$ `0-9`), frequency slot extraction, and hard ceiling duration verification. | Python regex, `PrescriptionSyntaxService`, BNF dosage ceilings |
-| **Layer 2: BD Normalization** | Matches trade names across Square, Beximco, Incepta, etc., to international generic names; calculates cumulative drug burden. | DGDA National Formulary, Levenshtein fuzzy matching, `DrugNormalizationService` |
-| **Layer 3: Clinical Evidence** | Retrieves peer-reviewed evidence for every generated alert, complete with citation metadata. | KDIGO 2024 CKD Guidelines, CMAJ Triple Whammy studies, Beers Criteria 2023 |
-| **Layer 4: Risk & SHAP XAI** | Computes patient-specific adverse outcome probabilities and calculates SHAP values for complete clinical transparency. | `ClinicalRiskService`, Recharts Waterfall XAI, multi-factor risk weighting |
-| **Layer 5: Alternatives & Bangla** | Suggests renal/hepatic-safe drug substitutions and renders a patient-friendly Bengali schedule with browser Text-to-Speech audio. | `BanglaCompanionService`, Web Speech API (`bn-BD` / `en-US`), BMDC Sign-Off Modal |
+| **1. Vision OCR Stage** | 4-tier cascading Vision LLM + OpenCV CLAHE/Deskew/Unsharp preprocessing + BD dosage syntax (`১+০+১`, `a/c`, `p/c`). | `ai_engine/app/extractor.py`, `preprocess.py`, `PrescriptionSyntaxService` |
+| **2. Normalization Stage** | Resolves 408+ DGDA brands in `O(1)` time with **NIH RxNorm REST API** fallback (`2.5s` timeout) for unseeded generics. | `DrugNormalizationService`, `RxNormClient`, `UNVERIFIED_DRUG_MANUAL_REVIEW` |
+| **3. Knowledge Graph & Guardrails** | Interactive 4-Layer Clinical Knowledge Graph (`Brand/Generic → Drug Class → Patient Context → Risk & Safe Alternatives`) + deterministic DDI/CKD/allergy guardrails. | `ClinicalKnowledgeGraph.tsx`, `drug_class_rules.py`, `clinical_guardrail_service.py` |
+| **4. Predictive ML & XAI** | `MultiOutputXGBRegressor v2.0.0` (AKI `R² 0.9872`, GI Bleed `R² 0.9912`, CV `R² 0.9838`) + SHAP `TreeExplainer` waterfall attribution. | `backend/app/ml/`, `ShapWaterfallChart.tsx` |
+| **5. Longitudinal Care Stage** | Tracks patient clinical risk score and lab trajectories (`eGFR`, `HbA1c`, `S.Cr`) across visits. | `PatientRiskTrendChart.tsx`, `PatientDetailPage.tsx` |
+| **6. Localization, Interoperability & Privacy** | Bangla Patient Companion (TTS, SMS copy, printable card), **HL7 FHIR R4** export, client-side **De-identified Mode** (`privacyMask.ts` + FHIR `MASKED` tag), and `TrustSafeguardsCard`. | `BanglaCompanionService`, `fhirExport.ts`, `privacyMask.ts`, `TrustSafeguardsCard.tsx` |
 
 ---
 
@@ -501,34 +497,33 @@ npm run dev
 
 ## 🧪 12. Automated Testing & Quality Assurance
 
-PredictRx-AI maintains full test coverage across both frontend and backend suites:
+PredictRx-AI maintains full test coverage across backend, AI engine, and frontend suites (detailed in [docs/VALIDATION_AND_SAFEGUARDS.md](docs/VALIDATION_AND_SAFEGUARDS.md)):
 
-### Complete Test Suite (107 / 107 Tests Passing — 100% Green):
+### Complete Test Suite (186 / 186 Tests Passing — 0 Warnings):
 
-#### 1. Backend Pytest Suite (52 / 52 Passing):
+#### 1. Backend Pytest Suite (95 / 95 Passing):
 ```powershell
-pytest backend/tests/
-# 52 passed (5-Domain Guardrails, OCR Resilience, OWASP Security, PDF Fallback, Readiness)
+cd backend ; python -m pytest -q
+# 95 passed, 0 warnings (Guardrails, Class DDI, RxNorm Fallback, Vision Compression, OWASP Security)
 ```
 
-#### 2. Frontend Vitest Suite (37 / 37 Passing — Zero Warnings):
+#### 2. Frontend Vitest Suite (56 / 56 Passing — 0 TypeScript Errors):
 ```powershell
 cd frontend ; npx vitest run
-# Test Files  7 passed (7)
-#      Tests  37 passed (37)
+# 56 passed (Knowledge Graph, Privacy/FHIR R4, Longitudinal Trend, i18n, SHAP, Rx Analysis)
 ```
 
-#### 3. AI Engine Pytest Suite (18 / 18 Passing):
+#### 3. AI Engine Pytest Suite (35 / 35 Passing):
 ```powershell
-pytest ai_engine/tests/
-# 18 passed (Adaptive 1->3 Voting, PDF Pass-Through, Provider Failover, Syntax Rules)
+pytest ai_engine/tests -q
+# 35 passed (4-Tier Cascade, Adaptive Voting, PDF Pass-Through, Syntax Rules)
 ```
 
 ### Frontend Production Build:
 ```powershell
-npm run build
+cd frontend ; npm run build
 ```
-*(Verified: Compiles clean in 1.05s producing optimized bundles with zero TypeScript errors).*
+*(Verified: `tsc -b && vite build` compiles clean with 0 TypeScript errors, bundling 2,833 modules).*
 
 ---
 
@@ -551,8 +546,8 @@ The database auto-seeds test clinician credentials on initial boot:
 > PredictRx-AI is an intelligent advisory tool designed exclusively to support registered healthcare professionals. It **does not** practice medicine, prescribe medications, or replace the independent clinical judgment of a licensed physician registered with the **Bangladesh Medical and Dental Council (BMDC)**.
 >
 > 1. **Zero Hallucination Guarantee:** All drug-drug interaction warnings, contraindication alerts, and maximum safe duration limits are computed deterministically using indexed DGDA, BNF, and KDIGO guidelines.
-> 2. **Clinician-in-the-Loop:** No prescription modification or discontinuation is executed autonomously; all actions require human clinician sign-off with recorded BMDC credentials.
-> 3. **Privacy Compliance:** Designed in accordance with international healthcare privacy principles (HIPAA / GDPR data minimization). All backend logs pass through an automated `PrivacyFilter` to ensure passwords, auth tokens, and sensitive patient identifiers are never recorded to disk.
+> 2. **Clinician-in-the-Loop & ML Calibration Notice:** No prescription modification or discontinuation is executed autonomously; all actions require human clinician sign-off (`ClinicianReviewModal`) with recorded BMDC credentials. `MultiOutputXGBRegressor v2.0.0` is trained on `n=5,000` clinically calibrated synthetic profiles and is ready for de-identified hospital EHR fine-tuning.
+> 3. **Privacy & De-Identified Mode:** Client-side **De-identified Mode** (`privacyMask.ts`) masks patient names (`Patient #PRX-XXXX`) in UI/reports and tags **HL7 FHIR R4** exports with `meta.security` (`MASKED`), with zero training on private patient prescriptions and automated `PrivacyFilter` log scrubbing.
 
 ---
 
