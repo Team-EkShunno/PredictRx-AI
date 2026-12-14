@@ -50,6 +50,7 @@ services:
       predictrx-redis:
         condition: service_healthy
     environment:
+      PORT: 8000
       POSTGRES_SERVER: predictrx-postgres
       POSTGRES_PORT: 5432
       POSTGRES_USER: ${POSTGRES_USER:-predictrx_user}
@@ -96,7 +97,7 @@ services:
     networks:
       - predictrx_network
     healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/ || exit 1"]
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:80/health || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 3
