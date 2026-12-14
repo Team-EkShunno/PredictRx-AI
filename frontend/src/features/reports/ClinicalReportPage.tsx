@@ -15,15 +15,19 @@ import {
   Share2,
   HeartHandshake,
   Globe,
+  EyeOff,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
 import { Separator } from '@/components/ui/separator';
 import { ClinicianReviewModal } from '@/components/clinical/ClinicianReviewModal';
 import { BanglaPatientCompanion } from '@/components/clinical/BanglaPatientCompanion';
 import { getPrescriptionById } from '@/services/prescriptionService';
 import { exportAnalysisJson, triggerPrintReport, downloadReportPdf } from '@/services/reportService';
+import { downloadFhirR4Bundle } from '@/utils/fhirExport';
+import { getPrivacyMode, maskPatientId, maskPatientName, setPrivacyMode } from '@/utils/privacyMask';
 import { PrescriptionAnalysisResult } from '@/types';
 import { DEMO_ANALYSIS_RESULT, MEDICAL_SAFETY_DISCLAIMER } from '@/constants';
 import { formatDate, formatNumber } from '@/lib/utils';
@@ -38,6 +42,12 @@ export const ClinicalReportPage: React.FC = () => {
     i18n.language && i18n.language.startsWith('bn') ? 'bn' : 'en'
   );
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
+  const [privacyMode, setPrivacyModeState] = useState<boolean>(() => getPrivacyMode());
+
+  const handleTogglePrivacy = (checked: boolean) => {
+    setPrivacyModeState(checked);
+    setPrivacyMode(checked);
+  };
 
   useEffect(() => {
     getPrescriptionById(id || 'AN-2026-0941')
@@ -236,11 +246,47 @@ export const ClinicalReportPage: React.FC = () => {
             {isDownloadingPdf ? (isBn ? 'পিডিএফ তৈরি হচ্ছে...' : 'Generating PDF...') : (isBn ? 'পিডিএফ ডাউনলোড' : 'Download PDF')}
           </Button>
 
+          {/* De-identified / Privacy Mode Toggle */}
+          <label className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg border border-border bg-muted/50 text-xs cursor-pointer select-none">
+            <EyeOff className="h-3.5 w-3.5 text-primary" />
+            <span className="font-medium text-foreground">
+              {isBn ? 'পরিচয় গোপন মোড' : 'De-identified Mode'}
+            </span>
+            <Switch checked={privacyMode} onCheckedChange={handleTogglePrivacy} />
+          </label>
+
           <Button
             variant="outline"
             size="sm"
             onClick={() => {
-              exportAnalysisJson(report);
+              downloadFhirR4Bundle(report, { anonymize: privacyMode, lang: reportLang });
+              toast.success(
+                isBn
+                  ? 'HL7 FHIR R4 বান্ডেল (JSON) ডাউনলোড হয়েছে।'
+                  : 'HL7 FHIR R4 Bundle (JSON) exported.'
+              );
+            }}
+            className="text-xs"
+          >
+            <FileText className="mr-1.5 h-3.5 w-3.5" />
+            {isBn ? 'FHIR R4' : 'FHIR R4'}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const payload = privacyMode
+                ? {
+                    ...report,
+                    patient_context: {
+                      ...report.patient_context,
+                      name: maskPatientName(report.patient_context.name, report.patient_context.patient_id, reportLang),
+                      patient_id: maskPatientId(report.patient_context.patient_id, report.patient_context.name),
+                    },
+                  }
+                : report;
+              exportAnalysisJson(payload);
               toast.success(t('toasts.jsonExported', 'Clinical report exported as JSON for EHR archive.'));
             }}
             className="text-xs"
@@ -312,10 +358,14 @@ export const ClinicalReportPage: React.FC = () => {
                 {isBn ? 'রোগীর নাম / আইডি' : 'Patient Name / ID'}
               </span>
               <span className="font-bold text-foreground">
-                {report.patient_context.name || 'Anonymous Patient'}
+                {privacyMode
+                  ? maskPatientName(report.patient_context.name, report.patient_context.patient_id, reportLang)
+                  : report.patient_context.name || 'Anonymous Patient'}
               </span>
               <span className="block text-[10px] text-muted-foreground font-mono">
-                {report.patient_context.patient_id || 'PRX-BD-2026-081'}
+                {privacyMode
+                  ? maskPatientId(report.patient_context.patient_id, report.patient_context.name)
+                  : report.patient_context.patient_id || 'PRX-BD-2026-081'}
               </span>
             </div>
 

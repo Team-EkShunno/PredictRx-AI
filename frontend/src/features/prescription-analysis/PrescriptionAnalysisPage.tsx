@@ -27,6 +27,7 @@ import {
   Camera,
   Clipboard,
   Loader2,
+  EyeOff,
 } from 'lucide-react';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -47,6 +48,8 @@ import { PrescriptionProvenanceViewer } from '@/components/clinical/Prescription
 import { analyzePrescription, fetchScenarioAnalysis, recheckMedicationsSafety } from '@/services/prescriptionService';
 import { downloadReportPdf } from '@/services/reportService';
 import { downloadFhirR4Bundle } from '@/utils/fhirExport';
+import { getPrivacyMode, setPrivacyMode } from '@/utils/privacyMask';
+import { Switch } from '@/components/ui/switch';
 import { PatientContext, PrescriptionAnalysisResult } from '@/types';
 import { MEDICAL_SAFETY_DISCLAIMER, GOLDEN_DEMO_SCENARIOS, GoldenDemoScenario, DEMO_PATIENTS_LIST } from '@/constants';
 import {
@@ -126,6 +129,7 @@ export const PrescriptionAnalysisPage: React.FC = () => {
   const [selectedMedIndex, setSelectedMedIndex] = useState<number | null>(null);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
   const [activeScenarioId, setActiveScenarioId] = useState<string | null>(null);
+  const [privacyMode, setPrivacyModeState] = useState<boolean>(() => getPrivacyMode());
   const [showReferenceCases, setShowReferenceCases] = useState<boolean>(() => {
     return searchParams.get('demo') === 'true' || searchParams.get('scenarios') === 'true';
   });
@@ -1200,11 +1204,24 @@ export const PrescriptionAnalysisPage: React.FC = () => {
                 <Download className="mr-1.5 h-3.5 w-3.5" />
                 {isBn ? 'PDF ডাউনলোড' : 'Export PDF'}
               </Button>
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border border-border bg-muted/40 text-[11px] cursor-pointer select-none">
+                <EyeOff className="h-3 w-3 text-primary" />
+                <span className="font-medium text-foreground">
+                  {isBn ? 'পরিচয় গোপন' : 'De-identified'}
+                </span>
+                <Switch
+                  checked={privacyMode}
+                  onCheckedChange={(checked) => {
+                    setPrivacyModeState(checked);
+                    setPrivacyMode(checked);
+                  }}
+                />
+              </label>
               <Button
                 variant="outline"
                 size="sm"
                 onClick={() => {
-                  downloadFhirR4Bundle(analysisResult);
+                  downloadFhirR4Bundle(analysisResult, { anonymize: privacyMode, lang: i18n.language });
                   toast.success(
                     isBn
                       ? 'HL7 FHIR R4 বান্ডেল (JSON) ডাউনলোড হয়েছে।'

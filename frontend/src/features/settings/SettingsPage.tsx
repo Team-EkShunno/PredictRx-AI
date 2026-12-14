@@ -21,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { useTheme } from '@/app/providers/ThemeProvider';
+import { TrustSafeguardsCard } from '@/components/clinical/TrustSafeguardsCard';
 import { checkBackendHealth, apiClient } from '@/services/apiClient';
 import { setLanguage, getCurrentLanguage, SupportedLanguage } from '@/i18n';
 import { toast } from 'sonner';
@@ -379,12 +380,15 @@ export const SettingsPage: React.FC = () => {
             <span>Vision OCR Pipeline:</span>
             <span className="text-foreground">Multi-Pass Vision LLM with Deterministic Python Validation</span>
           </div>
-          <div className="flex justify-between py-1 border-b border-border">
+          <div className="flex justify-between py-1">
             <span>XAI Engine:</span>
             <span className="text-foreground">Shapley Additive Explanations (SHAP) Protocol</span>
           </div>
         </CardContent>
       </Card>
+
+      {/* 6. Trust, Privacy & Clinical Safeguards */}
+      <TrustSafeguardsCard />
     </div>
   );
 };

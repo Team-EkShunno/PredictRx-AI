@@ -1,4 +1,10 @@
 import { PrescriptionAnalysisResult } from '@/types';
+import { maskPatientId, maskPatientName } from '@/utils/privacyMask';
+
+export interface FhirExportOptions {
+  anonymize?: boolean;
+  lang?: string;
+}
 
 function mapSeverity(severity?: string): 'high' | 'moderate' | 'low' {
   const s = (severity || '').toUpperCase();
@@ -15,11 +21,19 @@ function mapGender(gender?: string): 'male' | 'female' | 'other' | 'unknown' {
   return 'unknown';
 }
 
-export function buildFhirR4Bundle(result: PrescriptionAnalysisResult) {
-  const patientId =
+export function buildFhirR4Bundle(
+  result: PrescriptionAnalysisResult,
+  options?: FhirExportOptions
+) {
+  const anonymize = Boolean(options?.anonymize);
+  const rawPatientId =
     result.patient_context?.patient_id ||
     result.patient_context?.id ||
     `pat-${result.prescription_id || 'unknown'}`;
+  const patientId = anonymize ? maskPatientId(rawPatientId, result.patient_context?.name || 'ANON') : rawPatientId;
+  const patientName = anonymize
+    ? maskPatientName(result.patient_context?.name, rawPatientId, options?.lang)
+    : result.patient_context?.name || 'Unnamed Patient';
   const patientRef = `Patient/${patientId}`;
   const timestamp = result.timestamp || new Date().toISOString();
 
@@ -30,7 +44,7 @@ export function buildFhirR4Bundle(result: PrescriptionAnalysisResult) {
         resourceType: 'Patient',
         id: String(patientId),
         identifier: [{ system: 'https://predictrx.bd/mrn', value: String(patientId) }],
-        name: [{ text: result.patient_context?.name || 'Unnamed Patient' }],
+        name: [{ text: patientName }],
         gender: mapGender(result.patient_context?.gender),
         extension: [
           {
@@ -189,27 +203,47 @@ export function buildFhirR4Bundle(result: PrescriptionAnalysisResult) {
     });
   }
 
+  const meta: Record<string, unknown> = {
+    source: 'https://predictrx.bd/cdss',
+    tag: [
+      {
+        system: 'https://predictrx.bd/fhir/tag',
+        code: 'HL7-FHIR-R4',
+        display: 'PredictRx-AI Clinical Decision Support Export',
+      },
+    ],
+  };
+
+  if (anonymize) {
+    meta.security = [
+      {
+        system: 'http://terminology.hl7.org/CodeSystem/v3-Confidentiality',
+        code: 'R',
+        display: 'restricted',
+      },
+      {
+        system: 'http://terminology.hl7.org/CodeSystem/v3-ActCode',
+        code: 'MASKED',
+        display: 'masked',
+      },
+    ];
+  }
+
   return {
     resourceType: 'Bundle',
     id: `predictrx-${result.prescription_id || 'export'}`,
     type: 'collection',
     timestamp,
-    meta: {
-      source: 'https://predictrx.bd/cdss',
-      tag: [
-        {
-          system: 'https://predictrx.bd/fhir/tag',
-          code: 'HL7-FHIR-R4',
-          display: 'PredictRx-AI Clinical Decision Support Export',
-        },
-      ],
-    },
+    meta,
     entry: entries,
   };
 }
 
-export function downloadFhirR4Bundle(result: PrescriptionAnalysisResult): void {
-  const bundle = buildFhirR4Bundle(result);
+export function downloadFhirR4Bundle(
+  result: PrescriptionAnalysisResult,
+  options?: FhirExportOptions
+): void {
+  const bundle = buildFhirR4Bundle(result, options);
   const blob = new Blob([JSON.stringify(bundle, null, 2)], {
     type: 'application/fhir+json;charset=utf-8',
   });
