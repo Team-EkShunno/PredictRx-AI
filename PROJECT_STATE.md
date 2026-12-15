@@ -4,9 +4,9 @@
 - **বর্তমান ধাপ:** Preliminary Round উত্তীর্ণ → **Final Round (Project Update Window: ৭–১৪ ডিসেম্বর ২০২৬)**-এর জন্য ইঞ্জিনিয়ারিং, ক্লিনিক্যাল গার্ডরেল, সিকিউরিটি হার্ডেনিং ও পিচ ডেক আপডেট সম্পন্ন (কমিট ও লাইভ ডিপ্লয়মেন্ট ভেরিফিকেশন বাকি)।
 - **সর্বশেষ আপডেট তারিখ:** ২ ডিসেম্বর ২০২৬ (Final Round Gap-Fix, Verification & Polish Sprint সম্পন্ন)।
 - **লাইভ ডিপ্লয়মেন্ট:**
-  - Frontend (Vercel): `https://predict-rx-ai.vercel.app`
-  - Backend API (Railway): `https://predictrx-ai-production.up.railway.app`
-- **পরবর্তী কাজ:** বর্তমান পরিবর্তনগুলো রিভিউ/কমিট করে GitHub-এ পুশ করা, Railway এনভায়রনমেন্টে `SECRET_KEY` + `ENFORCE_PROD_SECRETS=true` + `GEMINI_API_KEY` সেট করা এবং ৭–১৪ ডিসেম্বর প্রজেক্ট আপডেট উইন্ডোতে Vercel/Railway লাইভ ভেরিফিকেশন সম্পন্ন করা।
+  - Frontend (Railway): `https://predict-rx.up.railway.app`
+  - Backend API (Railway): `https://backend-production-419f3d64.up.railway.app`
+- **পরবর্তী কাজ:** বর্তমান পরিবর্তনগুলো রিভিউ/কমিট করে GitHub-এ পুশ করা, Railway এনভায়রনমেন্টে `SECRET_KEY` + `ENFORCE_PROD_SECRETS=true` + `GEMINI_API_KEY` সেট করা এবং ৭–১৪ ডিসেম্বর প্রজেক্ট আপডেট উইন্ডোতে Railway লাইভ ভেরিফিকেশন সম্পন্ন করা।
 
 ---
 
@@ -107,4 +107,4 @@ PredictRx-AI/
 1. **Git Commit & Push:** বর্তমান সব পরিবর্তন রিভিউ করে কমিট ও পুশ করা।
 2. **Railway Production Env Vars:** Railway ড্যাশবোর্ডে `SECRET_KEY` (শক্তিশালী র‍্যান্ডম কী), `ENFORCE_PROD_SECRETS=true`, এবং সচল `GEMINI_API_KEY` (ঐচ্ছিকভাবে `ANTHROPIC_API_KEY`) যাচাই করা।
 3. **PDF Pitch Deck রিজেনারেশন (ঐচ্ছিক):** `frontend/public/pitch_deck.html` ব্রাউজারে খুলে `P` (Print to PDF) দিয়ে চাইলে [docs/PredictRx_Pitch_Deck.pdf](file:///d:/projects/PredictRx-AI/docs/PredictRx_Pitch_Deck.pdf) আপডেট করে নেওয়া।
-4. **Live Smoke Check:** Vercel (`https://predict-rx-ai.vercel.app`) ও Railway (`https://predictrx-ai-production.up.railway.app/health`) ডিপ্লয়মেন্টের পর একটি রিয়েল প্রেসক্রিপশন (ছবি/PDF) দিয়ে লাইভ এন্ড-টু-এন্ড টেস্ট করা।
+4. **Live Smoke Check:** Railway Frontend (`https://predict-rx.up.railway.app`) ও Railway Backend (`https://backend-production-419f3d64.up.railway.app/health`) ডিপ্লয়মেন্টের পর একটি রিয়েল প্রেসক্রিপশন (ছবি/PDF) দিয়ে লাইভ এন্ড-টু-এন্ড টেস্ট করা।

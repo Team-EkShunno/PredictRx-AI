@@ -28,8 +28,8 @@ PredictRx-AI utilizes a Neuro-Symbolic AI pipeline operating in 8 stages:
 
 ## 4. Demo (Live Execution)
 **Working Demonstration:**
-*   **Live App URL:** [https://predict-rx-ai.vercel.app](https://predict-rx-ai.vercel.app)
-*   **Live API Swagger:** [https://predictrx-ai-production.up.railway.app/docs](https://predictrx-ai-production.up.railway.app/docs)
+*   **Live App URL:** [https://predict-rx.up.railway.app](https://predict-rx.up.railway.app)
+*   **Live API Swagger:** [https://backend-production-419f3d64.up.railway.app/docs](https://backend-production-419f3d64.up.railway.app/docs)
 *   **Demo User:** `doctor@predictrx.bd` | Password: `Doctor123!`
 *   **Interactive Golden Scenarios:** Navigate to "Analyze Prescription" and click on any of the 5 Golden Benchmarks (e.g., `GOLDEN_01_CKD_KETOROLAC`) to instantly witness the CDSS catching a fatal NSAID-CKD interaction and proposing a safer alternative.
 

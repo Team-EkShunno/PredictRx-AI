@@ -45,10 +45,10 @@ class Settings(BaseSettings):
         "http://127.0.0.1:5173",
         "http://localhost:3000",
         "http://localhost:8000",
+        "https://predict-rx.up.railway.app",
         "https://predict-rx-ai.vercel.app",
-        "https://predict-rx-ai.up.railway.app",
     ]
-    BACKEND_CORS_ORIGIN_REGEX: Optional[str] = r"^https://predict-rx-ai(-[a-z0-9-]+)?\.vercel\.app$"
+    BACKEND_CORS_ORIGIN_REGEX: Optional[str] = r"^https://predict-rx(-[a-z0-9-]+)?\.up\.railway\.app$"
 
     @field_validator("BACKEND_CORS_ORIGINS", mode="before")
     @classmethod
