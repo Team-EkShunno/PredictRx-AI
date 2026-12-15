@@ -46,7 +46,6 @@ class Settings(BaseSettings):
         "http://localhost:3000",
         "http://localhost:8000",
         "https://predict-rx.up.railway.app",
-        "https://predict-rx-ai.vercel.app",
     ]
     BACKEND_CORS_ORIGIN_REGEX: Optional[str] = r"^https://predict-rx(-[a-z0-9-]+)?\.up\.railway\.app$"
 

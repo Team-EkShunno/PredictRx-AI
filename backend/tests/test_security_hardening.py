@@ -23,7 +23,6 @@ def test_cors_has_no_wildcard_origin():
     default_origins = Settings.model_fields["BACKEND_CORS_ORIGINS"].default
     assert "*" not in default_origins
     assert "https://predict-rx.up.railway.app" in default_origins
-    assert "https://predict-rx-ai.vercel.app" in default_origins
     assert DEFAULT_DEV_SECRET_KEY != ""
 
 
